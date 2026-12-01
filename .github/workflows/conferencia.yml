@@ -1,0 +1,56 @@
+# =============================================================================
+# Pacto · CONFERÊNCIA página × código (GitHub Actions)
+# =============================================================================
+# Por que existe: as páginas do painel prometiam horários que o código não
+# cumpria (incidentes 23/11 e 30/11 — zero envios). Esta conferência é o
+# portão: ela lê a VERDADE do rotina.yml e do disparar.js e acusa qualquer
+# promessa divergente nas páginas e no README, a cada push.
+#
+# Ferramenta: ferramentas/disparo/confere_pagina.js (só leitura de arquivo).
+#   exit 0 = CONFERENCIA OK · exit 1 = divergência (mostra arquivo:linha)
+#   exit 2 = erro de leitura/uso
+#
+# Também roda a suíte de testes das ferramentas (node --test), para o
+# extrator/varredor não quebrarem em silêncio.
+#
+# SEGREDOS: nenhum — conferência local de texto, sem rede e sem banco.
+# =============================================================================
+name: Pacto · conferência página × código
+
+on:
+  push:
+    paths:
+      - 'pacto/**'
+      - 'ferramentas/disparo/**'
+      - '.github/workflows/rotina.yml'
+      - '.github/workflows/conferencia.yml'
+  pull_request:
+    paths:
+      - 'pacto/**'
+      - 'ferramentas/disparo/**'
+      - '.github/workflows/rotina.yml'
+      - '.github/workflows/conferencia.yml'
+  workflow_dispatch:           # gatilho manual (teste)
+
+# permissão mínima: só ler o código
+permissions:
+  contents: read
+
+jobs:
+  confere:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Pegar o código
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Testes da ferramenta (extrator e varredor)
+        run: node --test ferramentas/disparo/testes/*.test.js
+
+      - name: Conferir páginas × código
+        run: node ferramentas/disparo/confere_pagina.js

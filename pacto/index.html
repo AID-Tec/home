@@ -740,21 +740,21 @@ const AGENDA_IG = {
 function renderAgenda(){
   const diaSem = new Date().getDay();
   const diaUtil = diaSem >= 1 && diaSem <= 5;
-  const janelasFim = new Date().getHours() > 18 ||
-    (new Date().getHours() === 18 && new Date().getMinutes() >= 5);
+  const janelasFim = new Date().getHours() > 20 ||
+    (new Date().getHours() === 20 && new Date().getMinutes() >= 5);
 
   /* e-mails: o que a rotina mandou hoje */
   const qtd = hojeIds.length;
   let vE, dE;
   if (!diaUtil){
     vE = 'fim de semana — pausa';
-    dE = 'a rotina volta segunda às 9h';
+    dE = 'a rotina volta no próximo dia útil';
   } else if (janelasFim){
     vE = qtd + ' enviados';
-    dE = qtd >= 40 ? 'ritmo do dia batido (40)' : 'janelas 9h/15h/18h concluídas';
+    dE = qtd >= 40 ? 'ritmo do dia batido (40)' : 'gatilhos do dia concluídos';
   } else {
     vE = qtd + ' de 40';
-    dE = 'gatilhos de hoje: 9h · 15h · 18h';
+    dE = 'gatilhos de hoje: 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30';
   }
   document.getElementById('agEmails').textContent = vE;
   document.getElementById('agEmailsDet').textContent = dE;
@@ -926,13 +926,13 @@ function desenharFluxo(){
   });
 
   /* passo 4: ritmo do dia — e-mails que a ROTINA mandou hoje (tabela envios);
-     no fim de semana nada é devido; depois da última janela (18h05),
+     no fim de semana nada é devido; depois da última janela (20h05),
      o dia fecha com o que saiu */
   const hj = hojeIds.length;
   const agora = new Date();
   const diaUtil = agora.getDay() >= 1 && agora.getDay() <= 5;
-  const janelasFim = agora.getHours() > 18 ||
-    (agora.getHours() === 18 && agora.getMinutes() >= 5);
+  const janelasFim = agora.getHours() > 20 ||
+    (agora.getHours() === 20 && agora.getMinutes() >= 5);
 
   /* gatilhos dos passos 2, 3 e 4 (o 1 foi calculado acima):
      2 = todas as copies aprovadas (mesma conta do resumo da aba Copy);
@@ -958,10 +958,10 @@ function desenharFluxo(){
              : FLUXO.campanhas === 0 ? 'nenhuma lista gerada ainda'
              : FLUXO.campanhas + ' lista(s) salva(s) no Pacto';
   const det4 = hj >= 40 ? hj + ' de 40 — ritmo do dia batido'
-             : !diaUtil ? 'fim de semana — rotina volta segunda às 9h'
+             : !diaUtil ? 'fim de semana — rotina volta no próximo dia útil'
              : janelasFim ? 'janelas do dia concluídas — ' + hj + ' enviados'
-             : (hj ? hj + ' de 40 enviados (gatilhos 9h/15h/18h)'
-                   : 'rotina dispara hoje 9h/15h/18h');
+             : (hj ? hj + ' de 40 enviados (gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30)'
+                   : 'rotina dispara hoje 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30');
 
   const passos = [
     {ok:p1===0, tit:'Validar a base',     det:det1, href:'validacao.html', cta:'Abrir a validação'},
@@ -1209,7 +1209,7 @@ function desenhar(){
 }
 
 function vazioMsg(){
-  if (filtro === 'hoje') return '<div class="vazio">Ainda n&atilde;o saiu e-mail hoje.<br><br>A rotina envia nos gatilhos <b>9h &middot; 15h &middot; 18h</b> — sem bot&atilde;o, sem sorteio.</div>';
+  if (filtro === 'hoje') return '<div class="vazio">Ainda n&atilde;o saiu e-mail hoje.<br><br>A rotina envia nos gatilhos <b>9h07 &middot; 13h07 &middot; 15h07 &middot; 17h07 &middot; 18h07 &middot; 19h30</b> — sem bot&atilde;o, sem sorteio.</div>';
   if (filtro === 'pendentes') return '<div class="vazio">Nenhum pendente. <b>Terminou!</b></div>';
   if (filtro === 'fechou') return '<div class="vazio">Ainda nenhuma venda fechada.<br>É o objetivo dos 14 dias.</div>';
   return '<div class="vazio">Nenhum restaurante encontrado.<br>Tente outro nome ou bairro.</div>';

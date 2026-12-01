@@ -7,11 +7,15 @@
    envio que roda e não sai nada. O dono só descobre vendo o GitHub.
 
    Este script roda 1x por dia (20:30 de Brasília, depois do último gatilho)
-   e responde UMA pergunta: "a rotina de hoje rodou e enviou?"
+   e responde UMA pergunta: "a rotina de hoje rodou e enviou?" — se o
+   agendador atrasar e o vigia cair no dia seguinte antes das 19h, ele julga
+   o último dia útil anterior (D-06: era isso que escondeu os incidentes de
+   23/11 e 30/11 — rodava atrasado e emitia só "leitura").
 
    O que olha (tudo leitura, nada é enviado):
-     1. os runs do workflow "Pacto · rotina de envio" criados HOJE;
-     2. se os 3 gatilhos (9h, 15h, 18h de Brasília) dispararam;
+     1. os runs do workflow "Pacto · rotina de envio" do dia julgado;
+     2. se os 6 gatilhos (9h07, 13h07, 15h07, 17h07, 18h07, 19h30 BRT)
+        dispararam;
      3. quantos e-mails saíram hoje (tabela envios do painel);
      4. o tamanho da fila (dry-run do próprio disparar.js);
      5. negociação parada (decisão do dono, 13/11/2026): leads com status
@@ -39,7 +43,7 @@ const RITMO_DIA = 40;  // degrau 2 da rampa (aplicado 19/11 — ver disparar.js)
 const NEG_DIAS_UTEIS = 5;               // negociação parada: demo/ligou/zap sem
                                         // movimento há 5 dias úteis (dono, 13/11/2026)
 const TZ = 'America/Sao_Paulo';
-const GATILHOS_UTC = [12, 18, 21];      // 09:00, 15:00 e 18:00 de Brasília
+const GATILHOS_UTC = [12, 16, 18, 20, 21, 22]; // 09:07, 13:07, 15:07, 17:07, 18:07 e 19:30 de Brasília
 const TOL_ATRASO_MIN = 210;             // o GitHub já atrasou 3h; 17:51 p/ 18:00
 const DIA_EN = { Mon: 'seg', Tue: 'ter', Wed: 'qua', Thu: 'qui', Fri: 'sex',
                  Sat: 'sab', Sun: 'dom' };
@@ -191,8 +195,68 @@ function lerFila() {
   return { vencidos: v ? Number(v[1]) : null, aguardando: a ? Number(a[1]) : null };
 }
 
-/* ------------------------------ aviso ----------------------------------- */
-async function avisar(env, titulo, mensagem) {
+/* --------------------------- julgamento --------------------------------- */
+/* Dia completo a julgar (D-06): depois das 19h de Brasília julga o próprio
+   dia; antes disso (vigia atrasado para a madrugada/dia seguinte) julga o
+   último dia ÚTIL anterior — seg–sex, mesmo feriado, porque o cron do
+   Actions não conhece feriado. É o que impede o "só leitura" que escondeu
+   os incidentes de 23/11 e 30/11. Puro: testável sem rede. */
+function diaJulgado(hoje) {
+  const d = new Date(hoje.iso + 'T12:00:00Z');
+  const finde = d.getUTCDay() === 0 || d.getUTCDay() === 6;
+  if (finde || hoje.hora < 19) {
+    do { d.setUTCDate(d.getUTCDate() - 1); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/* rótulo curto de um dia ISO: "seg 30/11" */
+function rotuloDia(iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const wd = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'][d.getUTCDay()];
+  return wd + ' ' + iso.slice(8, 10) + '/' + iso.slice(5, 7);
+}
+
+/* Veredito do dia julgado — função pura (fixtures nos testes).
+   c: { agendados, rodando, falhou, faltando, enviados, fila, neg }
+   Devolve { nivel: ok|alerta|erro, motivos: [] }. O dia julgado é SEMPRE
+   completo (diaJulgado garante), por isso não existe mais "info". */
+function julga(c) {
+  let nivel = 'ok';
+  const motivos = [];
+  if (c.agendados.length === 0 && c.rodando === 0) {
+    nivel = 'erro';
+    motivos.push('NENHUM gatilho disparou — o cron não rodou.');
+  } else if (c.faltando.length) {
+    nivel = 'alerta';
+    motivos.push('gatilho das ' + c.faltando.join(' e ') + ' não disparou (ou está atrasado).');
+  }
+  if (c.falhou) {
+    if (nivel !== 'erro') nivel = 'alerta';
+    motivos.push(c.falhou + ' execução(ões) FALHOU — ver o log do Actions.');
+  }
+  if (c.enviados === 0 && (c.fila.vencidos || 0) > 0 &&
+      c.agendados.length + c.rodando > 0) {
+    nivel = 'erro';
+    motivos.push('rodou mas NADA saiu (' + c.fila.vencidos +
+      ' vencidos na fila) — pode ser cofre de segredos vazio ou trava de horário.');
+  } else if (c.enviados > 0 && c.enviados < RITMO_DIA &&
+             (c.fila.vencidos || 0) >= RITMO_DIA) {
+    if (nivel === 'ok') nivel = 'alerta';
+    motivos.push('só ' + c.enviados + ' de ' + RITMO_DIA + ' saíram com ' +
+      c.fila.vencidos + ' vencidos.');
+  }
+  if (c.rodando) motivos.push(c.rodando + ' execução ainda rodando.');
+  if (c.neg && c.neg.paradas) {
+    if (nivel === 'ok') nivel = 'alerta';
+    motivos.push(c.neg.paradas + ' negociação(ões) parada(s) há ' + NEG_DIAS_UTEIS +
+      '+ dias úteis (demo ' + c.neg.cont.demo + ' · ligou ' + c.neg.cont.ligou +
+      ' · zap ' + c.neg.cont.zap + ') — não é a rotina: retomar a conversa no painel.');
+  }
+  return { nivel: nivel, motivos: motivos };
+}
+
+/* ------------------------------ aviso ----------------------------------- */async function avisar(env, titulo, mensagem) {
   const local = env.NOTIFIER_LOCAL_URL;
   const nuvem = env.NOTIFIER_URL;
   const chave = env.NOTIFIER_KEY;
@@ -214,7 +278,7 @@ async function avisar(env, titulo, mensagem) {
 }
 
 /* ------------------------------- main ----------------------------------- */
-(async function main() {
+async function main() {
   const semAviso = process.argv.includes('--sem-aviso');
   const env = leChaves();
   const agora = new Date();
@@ -231,74 +295,42 @@ async function avisar(env, titulo, mensagem) {
 
   const rr = await gh(token, 'repos/' + repo + '/actions/workflows/' + wf.id +
     '/runs?per_page=50');
-  const runs = (rr.workflow_runs || []).filter(r => brt(new Date(r.created_at)).iso === hoje.iso);
+  /* dia julgado: hoje se já passou das 19h; senão o último dia útil
+     anterior (o agendador atrasa e o vigia cai na madrugada — D-06) */
+  const dia = diaJulgado(hoje);
+  const atrasado = dia !== hoje.iso;
+  const runs = (rr.workflow_runs || []).filter(r => brt(new Date(r.created_at)).iso === dia);
   const agendados = runs.filter(r => (r.event || '') === 'schedule');
   const ok = runs.filter(r => r.conclusion === 'success').length;
   const falhou = runs.filter(r => r.conclusion === 'failure').length;
   const rodando = runs.filter(r => r.status === 'queued' || r.status === 'in_progress').length;
   const faltando = gatilhosFaltando(agendados);
 
-  /* 2) quanto saiu hoje + fila + negociação parada */
+  /* 2) quanto saiu no dia julgado + fila + negociação parada */
   const cfg = cfgApp();
   const tokPainel = await loginPainel(cfg, env);
-  const enviados = await enviadosHoje(cfg, tokPainel, hoje.iso);
+  const enviados = await enviadosHoje(cfg, tokPainel, dia);
   const neg = await negociacoesParadas(cfg, tokPainel, hoje.iso);
   const fila = lerFila();
 
-  /* 3) veredito
-     Só depois das 19h de Brasília dá pra julgar "os gatilhos de hoje" — antes
-     disso o dia mal começou e a fila ainda está em faixa futura (o --rotina
-     esconde o que só sai às 9h/15h/18h). Rodando cedo, ele só informa. */
-  const depoisDosGatilhos = hoje.hora >= 19;
-  let nivel = 'ok';                    // ok | alerta | erro
-  const motivos = [];
-  if (!depoisDosGatilhos) {
-    nivel = 'info';
-    motivos.push('fora do horário de verificação (20:30) — só leitura, sem julgar o dia.');
-  } else if (agendados.length === 0 && rodando === 0) {
-    nivel = 'erro';
-    motivos.push('NENHUM gatilho disparou hoje — o cron não rodou.');
-  } else if (faltando.length) {
-    nivel = 'alerta';
-    motivos.push('gatilho das ' + faltando.join(' e ') + ' não disparou (ou está atrasado).');
-  }
-  if (depoisDosGatilhos) {
-    if (falhou) {
-      if (nivel !== 'erro') nivel = 'alerta';
-      motivos.push(falhou + ' execução(ões) FALHOU — ver o log do Actions.');
-    }
-    if (enviados === 0 && (fila.vencidos || 0) > 0 && agendados.length + rodando > 0) {
-      nivel = 'erro';
-      motivos.push('rodou mas NADA saiu (' + fila.vencidos +
-        ' vencidos na fila) — pode ser cofre de segredos vazio ou trava de horário.');
-    } else if (enviados > 0 && enviados < RITMO_DIA && (fila.vencidos || 0) >= RITMO_DIA) {
-      if (nivel === 'ok') nivel = 'alerta';
-      motivos.push('só ' + enviados + ' de ' + RITMO_DIA + ' saíram com ' +
-        fila.vencidos + ' vencidos.');
-    }
-    if (rodando) motivos.push(rodando + ' execução ainda rodando.');
+  /* 3) veredito do dia julgado (sempre completo — função pura, testada) */
+  const v = julga({ agendados, rodando, falhou, faltando, enviados, fila, neg });
+  const nivel = v.nivel;
+  const motivos = v.motivos;
+  if (atrasado) {
+    motivos.unshift('vigia rodou atrasado — julgando o último dia útil (' +
+      rotuloDia(dia) + '), não o de hoje.');
   }
 
-  /* 4) negociação parada é venda, não rotina: avisa sempre; se a rotina
-     está ok, sobe para "atenção" para o ✅ não disfarçar o recado. */
-  if (neg.paradas) {
-    if (nivel === 'ok') nivel = 'alerta';
-    motivos.push(neg.paradas + ' negociação(ões) parada(s) há ' + NEG_DIAS_UTEIS +
-      '+ dias úteis (demo ' + neg.cont.demo + ' · ligou ' + neg.cont.ligou +
-      ' · zap ' + neg.cont.zap + ') — não é a rotina: retomar a conversa no painel.');
-  }
-
-  const icone = nivel === 'erro' ? '🔴' : nivel === 'alerta' ? '⚠️' :
-    nivel === 'info' ? 'ℹ️' : '✅';
-  const titulo = icone + ' Pacto · vigia ' +
-    (nivel === 'ok' ? '— tudo certo' : nivel === 'alerta' ? '— atenção' :
-     nivel === 'info' ? '— leitura' : '— PROBLEMA');
+  const icone = nivel === 'erro' ? '🔴' : nivel === 'alerta' ? '⚠️' : '✅';
+  const titulo = icone + ' Pacto · vigia ' + rotuloDia(dia) + ' ' +
+    (nivel === 'ok' ? '— tudo certo' : nivel === 'alerta' ? '— atenção' : '— PROBLEMA');
 
   const linhas = [
-    hoje.rotulo,
+    rotuloDia(dia) + (atrasado ? ' (julgado em ' + hoje.rotulo + ')' : ''),
     'gatilhos: ' + (agendados.length + rodando) + ' de ' + GATILHOS_UTC.length +
       (ok ? ' · ' + ok + ' ok' : '') + (falhou ? ' · ' + falhou + ' falhou ❌' : ''),
-    'enviados hoje: ' + enviados + ' de ' + RITMO_DIA,
+    'enviados: ' + enviados + ' de ' + RITMO_DIA,
     'fila: ' + (fila.vencidos != null ? fila.vencidos + ' vencidos' : '?') +
       (fila.aguardando != null ? ' · ' + fila.aguardando + ' aguardando' : '')
   ];
@@ -319,7 +351,14 @@ async function avisar(env, titulo, mensagem) {
   const entregue = await avisar(env, titulo, mensagem);
   console.log('\naviso: ' + (entregue ? 'entregue ✓' : 'NÃO entregue (notifier off?)'));
   if (!entregue) process.exitCode = 1;   // o Actions mostra vermelho e tenta de novo
-})().catch(e => {
-  console.error('VIGIA QUEBROU: ' + (e && e.message ? e.message : e));
-  process.exitCode = 1;
-});
+}
+
+if (require.main === module) {
+  main().catch(e => {
+    console.error('VIGIA QUEBROU: ' + (e && e.message ? e.message : e));
+    process.exitCode = 1;
+  });
+}
+
+/* exportado só para os testes (testes/vigia.test.js) — o CLI é o main acima */
+module.exports = { gatilhosFaltando, GATILHOS_UTC, brt, diaJulgado, rotuloDia, julga };

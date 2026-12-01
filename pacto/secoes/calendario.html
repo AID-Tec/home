@@ -1,0 +1,271 @@
+<!-- Seção "Calendário" da página única (onda 2 da unificação, 21/11).
+     Carregada por painel.js dentro de #sec-frag.
+
+     Por que existe: o CALENDARIO.md do repo é a conversa; esta seção é a
+     RESPOSTA visível ao dono: quando sai o próximo post, com qual status
+     (do banco, em tempo real) e a cadência que vale. Datas são computadas
+     no aparelho — nada aqui fica velho à mão.
+
+     Regra que ela carrega: 2 posts/semana (terça e sexta, 17h30), saem
+     SOZINHOS pelo motor (API); status vem de conteudo_status (sem linha =
+     aguardando) e a fila da semana é o mapa AGENDA_IG (atualizar o mapa
+     quando a semana de conteúdo muda).
+
+     Convenções da seção: CSS prefixado #sec-frag + classes cal-*, ids
+     cal* e script em IIFE (o painel já tem globais com os mesmos nomes). -->
+<style>
+  #sec-frag .cal-cab{padding:16px 16px 2px}
+  #sec-frag .cal-h1{font:800 19px/1.25 'Montserrat',sans-serif; color:var(--azul)}
+  #sec-frag .cal-sub{font-size:12.5px; color:var(--cinza); margin-top:3px}
+
+  #sec-frag .cal-sync{padding:8px 14px; font-size:12.5px; color:var(--cinza)}
+  #sec-frag .cal-sync.erro{color:var(--vermelho); font-weight:700}
+
+  #sec-frag .cal-bloco{background:var(--card); border:1px solid var(--borda);
+        border-radius:10px; margin:12px; overflow:hidden}
+  #sec-frag .cal-btopo{padding:12px 14px; border-bottom:1px solid var(--borda);
+        display:flex; align-items:center; gap:9px}
+  #sec-frag .cal-letra{width:24px; height:24px; border-radius:6px; background:var(--azul);
+        color:#fff; font-size:12px; font-weight:800; display:flex; align-items:center;
+        justify-content:center; flex-shrink:0}
+  #sec-frag .cal-bt{font-weight:800; font-size:15px; line-height:1.3}
+  #sec-frag .cal-bf{font-size:11.5px; color:var(--cinza); margin-top:1px}
+  #sec-frag .cal-corpo{padding:10px 14px}
+  #sec-frag .cal-corpo ul{margin:8px 0; padding-left:20px}
+  #sec-frag .cal-corpo li{margin:6px 0; font-size:14px}
+  #sec-frag .cal-cod{font-family:Consolas,monospace; font-size:12.5px; background:#f2f5f9;
+        color:var(--azul2); padding:8px 10px; border-radius:8px; display:block; margin:8px 0}
+
+  #sec-frag .cal-dia{display:flex; gap:10px; align-items:flex-start; padding:9px 2px;
+        border-bottom:1px dashed var(--borda)}
+  #sec-frag .cal-dia:last-child{border-bottom:0}
+  #sec-frag .cal-dnum{width:46px; flex-shrink:0; text-align:center}
+  #sec-frag .cal-dnum b{display:block; font-size:17px; font-weight:900; color:var(--azul); line-height:1.1}
+  #sec-frag .cal-dnum span{font-size:10px; text-transform:uppercase; letter-spacing:.5px;
+        color:var(--cinza); font-weight:800}
+  #sec-frag .cal-dcorpo{flex:1; min-width:0}
+  #sec-frag .cal-dtit{font-weight:800; font-size:13.5px; line-height:1.3}
+  #sec-frag .cal-ddet{font-size:12px; color:var(--cinza); margin-top:2px}
+  #sec-frag .cal-dia.cal-hoje{background:var(--fundo); border-radius:8px; padding-left:8px; padding-right:8px}
+  #sec-frag .cal-etq{display:inline-block; font-size:10.5px; font-weight:800;
+        text-transform:uppercase; letter-spacing:.5px; padding:2px 8px; border-radius:99px;
+        margin-left:6px; vertical-align:middle}
+  #sec-frag .cal-et-aguardando{background:#fbf3e2; color:var(--amarelo)}
+  #sec-frag .cal-et-aprovado{background:#ece5fb; color:var(--roxo)}
+  #sec-frag .cal-et-postado{background:#e3f4ea; color:var(--verde)}
+  #sec-frag .cal-et-reprovado{background:#fbe4e2; color:var(--vermelho)}
+
+  /* bloco A — os números do dia */
+  #sec-frag .cal-grid{display:grid; grid-template-columns:repeat(3,1fr)}
+  #sec-frag .cal-kpi{background:var(--card); padding:14px 10px; text-align:center;
+        border-right:1px solid var(--borda)}
+  #sec-frag .cal-kpi:last-child{border-right:0}
+  #sec-frag .cal-kpi .num{font-size:26px; font-weight:900; color:var(--azul)}
+  #sec-frag .cal-kpi .lbl{font-size:10.5px; text-transform:uppercase; letter-spacing:.6px;
+        color:var(--cinza); font-weight:800; margin-top:3px}
+
+  @media (max-width:680px){ #sec-frag .cal-grid{grid-template-columns:1fr}
+    #sec-frag .cal-kpi{border-right:0; border-bottom:1px solid var(--borda)}
+    #sec-frag .cal-kpi:last-child{border-bottom:0} }
+  @media (min-width:760px){ #sec-frag .cal-bloco{max-width:820px; margin-left:auto; margin-right:auto} }
+</style>
+
+<div class="cal-cab">
+  <div class="cal-h1">Calendário</div>
+  <div class="cal-sub">2 posts por semana · terça e sexta, 17h30</div>
+</div>
+
+<div class="cal-sync" id="calSync">carregando…</div>
+
+<!-- A: os números do dia (e-mails enviados + posts de hoje) -->
+<div class="cal-bloco">
+  <div class="cal-btopo">
+    <div class="cal-letra">A</div>
+    <div><div class="cal-bt">Hoje</div><div class="cal-bf" id="calSubHoje">—</div></div>
+  </div>
+  <div class="cal-grid">
+    <div class="cal-kpi"><div class="num" id="calKMail">—</div><div class="lbl">E-mails enviados hoje</div></div>
+    <div class="cal-kpi"><div class="num" id="calKPost">—</div><div class="lbl">Posts pra hoje</div></div>
+    <div class="cal-kpi"><div class="num" id="calKSem">—</div><div class="lbl">E-mails na semana</div></div>
+  </div>
+</div>
+
+<!-- A: a semana viva (computada do dia, status do banco) -->
+<div class="cal-bloco">
+  <div class="cal-btopo">
+    <div class="cal-letra">B</div>
+    <div><div class="cal-bt">Próximos dias</div><div class="cal-bf">datas calculadas agora · status em tempo real</div></div>
+  </div>
+  <div class="cal-corpo" id="calSemana">–</div>
+</div>
+
+<!-- B: mix (o que cada post é) -->
+<div class="cal-bloco">
+  <div class="cal-btopo">
+    <div class="cal-letra">C</div>
+    <div><div class="cal-bt">Mix de conteúdo</div><div class="cal-bf">pra não virar "compre meu sistema"</div></div>
+  </div>
+  <div class="cal-corpo">
+    <ul>
+      <li><b>Educativo / dor do cliente — ~40%</b> (01, 02, 03, 04)</li>
+      <li><b>Demonstração do produto — ~25%</b> (05 abre o balde)</li>
+      <li><b>Prova social — ~20%</b> (a produzir)</li>
+      <li><b>Bastidores / marca — ~10%</b> (a produzir)</li>
+      <li><b>Oferta direta (CTA) — 5–10%</b></li>
+    </ul>
+    <span class="cal-cod">Medir: salvamentos, compartilhamentos, cliques na bio e DMs — mais que curtidas. Dobar no que fizer melhor depois de 4–6 semanas.</span>
+  </div>
+</div>
+
+<!-- C: regras que não mudam -->
+<div class="cal-bloco">
+  <div class="cal-btopo">
+    <div class="cal-letra">D</div>
+    <div><div class="cal-bt">Regras da cadência</div><div class="cal-bf">decisão do dono · 30/10/2026</div></div>
+  </div>
+  <div class="cal-corpo">
+    <ul>
+      <li><b>Terça e sexta, 17h30</b> — hora de pico da noite, antes do jantar (dono de restaurante olha o celular aí).</li>
+      <li><b>Repor na mesma semana:</b> post que falha não acumula — sai no próximo vazio.</li>
+      <li><b>Nunca publicar arte que o dono não aprovou.</b></li>
+      <li>A conversa detalhada (aprendizados, testes de boost) mora no <b>CALENDARIO.md</b> do repositório — aqui é o painel, lá é a fonte.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function () {
+  /* Escopo da seção: ids prefixados (cal*) e IIFE para não disputar globais
+     com o painel. $ busca sempre dentro de #sec-frag. */
+  var $ = function (id) { return document.querySelector('#sec-frag #' + id); };
+
+  /* fila de conteúdo: mesmo mapa do card "Agenda do dia" do painel
+     (atualizar os DOIS quando a semana de conteúdo mudar) */
+  var AGENDA_IG = {
+    2: '07-do-caderno-para-o-celular',
+    5: '08-falta-com-registro'
+  };
+  var DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  var MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  var ITENS = {};    /* id -> {titulo, status do manifest} */
+  var STATUS = {};   /* id -> status do banco (postado/aprovado/…) */
+
+  function statusDe(id){
+    return (STATUS[id] || (ITENS[id] && ITENS[id].status) || 'aguardando');
+  }
+  function pastaDe(s){
+    /* status (singular) → pasta em conteudo/ (plural) */
+    return {aguardando:'aguardando-aprovacao', aprovado:'aprovados',
+            postado:'postados'}[s] || s;
+  }
+  function etiqueta(s){
+    var rot = {aguardando:'aguardando aprovação', aprovado:'aprovado',
+               postado:'postado', reprovado:'reprovado'}[s] || s;
+    return '<span class="cal-etq cal-et-' + esc(s) + '">' + esc(rot) + '</span>';
+  }
+  function esc(s){
+    return String(s===undefined||s===null?'':s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+
+  function desenharSemana(){
+    var hoje = new Date();
+    var html = '';
+    /* 10 dias corridos: e-mails de dia útil, posts de ter/sex, pausa no fds */
+    for (var i = 0; i < 10; i++){
+      var d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + i);
+      var w = d.getDay();
+      var classe = i === 0 ? 'cal-dia cal-hoje' : 'cal-dia';
+      var tit, det;
+      if (AGENDA_IG[w]){
+        var id = AGENDA_IG[w];
+        tit = '17h30 · Post ' + id.split('-')[0] + ' — ' + esc(ITENS[id] ? ITENS[id].titulo : id) + etiqueta(statusDe(id));
+        det = 'pacote de postagem: <i>conteudo/' + pastaDe(statusDe(id)) + '/' + id + '/</i> — sai sozinho pelo motor às 17h30';
+      } else if (w === 0 || w === 6){
+        tit = 'Fim de semana — pausa';
+        det = 'e-mails da rotina voltam no próximo dia útil';
+      } else {
+        tit = 'E-mails da rotina';
+        det = 'gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30 (ritmo do dia: 40/dia desde 18/11; era 20/dia na rampa)';
+      }
+      html += '<div class="' + classe + '">' +
+              '<div class="cal-dnum"><b>' + d.getDate() + '</b><span>' + DIAS[w] +
+                (i === 0 ? ' · hoje' : '') + '</span></div>' +
+              '<div class="cal-dcorpo"><div class="cal-dtit">' + tit + '</div>' +
+                '<div class="cal-ddet">' + det + '</div></div></div>';
+    }
+    $('calSemana').innerHTML = html;
+  }
+
+  /* ---------- bloco A: números do dia ---------- */
+  function painelHoje(rows){
+    var d = new Date();
+    var hojeStr = d.toDateString();
+    var w = d.getDay();
+    var segunda = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((w + 6) % 7));
+    var deHoje = rows.filter(function (r) {
+      return r.enviado_em && new Date(r.enviado_em).toDateString() === hojeStr;
+    });
+    var daSemana = rows.filter(function (r) {
+      return r.enviado_em && new Date(r.enviado_em) >= segunda;
+    });
+    $('calKMail').textContent = Array.from(new Set(deHoje.map(function (r) { return r.cnpj; }))).length + '/40';
+    $('calKSem').textContent = daSemana.length + (daSemana.length === 1 ? ' envio' : ' envios');
+
+    var idPost = AGENDA_IG[w];
+    var sub = $('calSubHoje');
+    if (w === 0 || w === 6){
+      $('calKPost').textContent = '0';
+      sub.textContent = 'fim de semana — envio e postagem ficam pausados';
+      return;
+    }
+    if (idPost){
+      $('calKPost').textContent = '1';
+      sub.innerHTML = 'post ' + idPost.split('-')[0] + ' às 17h30 · ' + etiqueta(statusDe(idPost)) +
+        ' · pacote <i>conteudo/' + pastaDe(statusDe(idPost)) + '/' + idPost + '/</i>';
+    } else {
+      $('calKPost').textContent = '0';
+      /* próximo dia com post, a partir de hoje */
+      var prox = null;
+      for (var i = 0; i < 7 && !prox; i++){
+        var dd = (w + i) % 7;
+        if (AGENDA_IG[dd]) prox = dd;
+      }
+      sub.textContent = 'sem postagem hoje · e-mails nos gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30' +
+        (prox ? ' · próximo post: ' + DIAS[prox] : '');
+    }
+  }
+
+  function ok(t){ var s = $('calSync'); s.className = 'cal-sync'; s.textContent = t || ''; }
+  function erro(t){ var s = $('calSync'); s.className = 'cal-sync erro'; s.textContent = t; }
+
+  AID.entrar().then(function (sess) {
+    var sb = (window.AID && AID.sb) ? AID.sb : null;
+    if (!sess || !sb){ erro('Faça login no Pacto para ver o calendário'); return; }
+    (async function () {
+      try {
+        /* fila pública (Pages) — caminho relativo à página (pacto/index.html) */
+        var m = await fetch('conteudo/manifest.json?' + Date.now());
+        if (!m.ok) throw new Error('manifest HTTP ' + m.status);
+        var mj = await m.json();
+        ITENS = {};
+        (mj.itens || []).forEach(function (x) { ITENS[x.id] = x; });
+        /* status real (banco, autenticado) */
+        var sz = await sb.from('conteudo_status').select('id,status');
+        if (sz.error) throw sz.error;
+        STATUS = {};
+        (sz.data || []).forEach(function (x) { STATUS[x.id] = x.status; });
+        /* e-mails da rotina (números do dia) */
+        var ev = await sb.from('envios').select('cnpj,enviado_em');
+        if (ev.error) throw ev.error;
+        painelHoje(ev.data || []);
+        desenharSemana();
+        ok('conectado · ' + (mj.itens || []).length + ' conteúdos na fila');
+      } catch (e) {
+        erro('não carreguei: ' + (e.message || e));
+      }
+    })();
+  });
+})();
+</script>

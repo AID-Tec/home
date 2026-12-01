@@ -195,7 +195,7 @@ backup antigo** `%LOCALAPPDATA%\aid\chaves.env` (legado, ignorado enquanto o
 | `--bcc EMAIL` / `--sem-bcc` | troca / desliga a cópia oculta que cai na sua caixa |
 | `--pausa MS` | pausa entre envios (padrão 400 ms) |
 | `--rotina` | decide sozinho o que venceu lendo o histórico `envios` (usa com `--enviar`; é o que o Actions roda) |
-| `--fora-horario` | libera envio fora das 8h–18h seg–sex |
+| `--fora-horario` | libera envio fora das 8h–20h05 seg–sex |
 | `--forcar` | envia copy não aprovada (só teste) |
 
 ## Segurança e LGPD (as que importam)
@@ -206,7 +206,7 @@ backup antigo** `%LOCALAPPDATA%\aid\chaves.env` (legado, ignorado enquanto o
   vazada não entra nunca (Art. 42 e seguintes).
 - **Rodapé LGPD sempre**: o tool anexa a copy `rodape` em todo envio; se ela
   faltar, avisa e recusa o dia.
-- **Horário comercial**: fora de seg–sex 8h–18h ele recusa (CLT), a menos
+- **Horário comercial**: fora de seg–sex 8h–20h05 ele recusa (CLT), a menos
   `--fora-horario`.
 - **Sem spam**: ritmo do dia por vez (`RITMO_DIA`), pausa entre envios, quem recebeu sai da fila
   na hora, seguimento D+4/D+9 só com copy aprovada e separada.
@@ -220,10 +220,10 @@ backup antigo** `%LOCALAPPDATA%\aid\chaves.env` (legado, ignorado enquanto o
 - [x] `node disparar.js --teste` — 1 e-mail cai na sua caixa (chave + domínio ok)
 - [x] `node disparar.js --limite 3 --enviar` — 3 e-mails reais, ver se chegam
 - [x] Conferir no painel: os 3 viraram `email`, saíram do sorteio
-- [x] Todo dia, 1 por dia: `node disparar.js --enviar` (ritmo do dia, seg–sex 8–18h)
+- [x] Todo dia, 1 por dia: `node disparar.js --enviar` (ritmo do dia, seg–sex 8–20h05)
 - [x] Conferir que as cópias ocultas chegam na sua caixa (BCC)
 - [x] Em D+4: `--copy email_2 --status email --enviar` (o 2º da sequência)
-- [ ] **Agendado no Actions** (9h/15h/18h seg–sex) — conferir o resultado em
+- [ ] **Agendado no Actions** (6 gatilhos seg–sex: 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30) — conferir o resultado em
       Actions → `Pacto · rotina de envio`; se cair, rodar `--rotina` na mão
 - [ ] Cofre do Actions preenchido (`BREVO_SMTP_*`, `PACTO_EMAIL`, `PACTO_SENHA`,
       `N8N_WEBHOOK`) — enquanto vazio, o job só avisa e não envia
