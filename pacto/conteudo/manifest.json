@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-11-21T18:42:12",
+  "gerado_em": "2026-12-08T16:23:50",
   "itens": [
     {
       "id": "reel-2-voz-do-dono",
@@ -30,25 +30,6 @@
         "aprovados/07-do-caderno-para-o-celular/arte/slide_03.png",
         "aprovados/07-do-caderno-para-o-celular/arte/slide_04.png",
         "aprovados/07-do-caderno-para-o-celular/arte/slide_05.png"
-      ],
-      "tem_arte": true
-    },
-    {
-      "id": "08-falta-com-registro",
-      "titulo": "Faltou? O registro diz",
-      "tipo": "post",
-      "status": "aprovado",
-      "data": null,
-      "hook": "Faltou sem justificativa? O registro diz.",
-      "legenda": "Faltou sem justificativa? O registro diz.\n\nNo papel, a falta vira palavra contra palavra. No sistema, a pessoa recebe zero na gorjeta do dia — com o motivo escrito e guardado.\n\nA história fica pronta pro contador, pro fiscal e pra equipe.\n\nSem discussão na falta: aidtr.com.br/whats\n\n#controledegorjetas #restaurante #lanchonete #bar #gorjeta #gestaoderestaurantes #transparencia #franca #francasp",
-      "roteiro": null,
-      "video": null,
-      "arte": [
-        "aprovados/08-falta-com-registro/arte/slide_01.png",
-        "aprovados/08-falta-com-registro/arte/slide_02.png",
-        "aprovados/08-falta-com-registro/arte/slide_03.png",
-        "aprovados/08-falta-com-registro/arte/slide_04.png",
-        "aprovados/08-falta-com-registro/arte/slide_05.png"
       ],
       "tem_arte": true
     },
@@ -169,6 +150,25 @@
       "tem_arte": true
     },
     {
+      "id": "08-falta-com-registro",
+      "titulo": "Faltou? O registro diz",
+      "tipo": "post",
+      "status": "postado",
+      "data": "2026-12-01",
+      "hook": "Faltou sem justificativa? O registro diz.",
+      "legenda": "Faltou sem justificativa? O registro diz.\n\nNo papel, a falta vira palavra contra palavra. No sistema, a pessoa recebe zero na gorjeta do dia — com o motivo escrito e guardado.\n\nA história fica pronta pro contador, pro fiscal e pra equipe.\n\nSem discussão na falta: aidtr.com.br/whats\n\n#controledegorjetas #restaurante #lanchonete #bar #gorjeta #gestaoderestaurantes #transparencia #franca #francasp",
+      "roteiro": null,
+      "video": null,
+      "arte": [
+        "postados/08-falta-com-registro/arte/slide_01.png",
+        "postados/08-falta-com-registro/arte/slide_02.png",
+        "postados/08-falta-com-registro/arte/slide_03.png",
+        "postados/08-falta-com-registro/arte/slide_04.png",
+        "postados/08-falta-com-registro/arte/slide_05.png"
+      ],
+      "tem_arte": true
+    },
+    {
       "id": "09-gorjeta-retida-ferias",
       "titulo": "A gorjeta de férias também existe",
       "tipo": "post",
@@ -203,9 +203,9 @@
   ],
   "contagem": {
     "aguardando": 1,
-    "aprovado": 2,
+    "aprovado": 1,
     "reprovado": 0,
-    "postado": 8,
+    "postado": 9,
     "reel": 2
   }
 }
