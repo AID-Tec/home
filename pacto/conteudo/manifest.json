@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-08T16:23:50",
+  "gerado_em": "2026-12-08T18:05:04",
   "itens": [
     {
       "id": "reel-2-voz-do-dono",
@@ -13,25 +13,6 @@
       "video": null,
       "arte": [],
       "tem_arte": false
-    },
-    {
-      "id": "07-do-caderno-para-o-celular",
-      "titulo": "Do caderno para o celular",
-      "tipo": "post",
-      "status": "aprovado",
-      "data": null,
-      "hook": "Do caderno para o celular.",
-      "legenda": "Do caderno para o celular.\n\nComeçou no papel, passou pela planilha e virou sistema — porque com muita gente, muitos dias e muitos turnos, somar na mão vira retrabalho (e o erro entra junto).\n\nHoje o dia inteiro fica guardado em um lugar só. Sem copiar, sem conferir.\n\nVeja como funciona: aidtr.com.br/whats\n\n#controledegorjetas #restaurante #lanchonete #bar #gorjeta #gestaoderestaurantes #bastidores #franca #francasp",
-      "roteiro": null,
-      "video": null,
-      "arte": [
-        "aprovados/07-do-caderno-para-o-celular/arte/slide_01.png",
-        "aprovados/07-do-caderno-para-o-celular/arte/slide_02.png",
-        "aprovados/07-do-caderno-para-o-celular/arte/slide_03.png",
-        "aprovados/07-do-caderno-para-o-celular/arte/slide_04.png",
-        "aprovados/07-do-caderno-para-o-celular/arte/slide_05.png"
-      ],
-      "tem_arte": true
     },
     {
       "id": "01-transparencia-evita-briga",
@@ -150,6 +131,25 @@
       "tem_arte": true
     },
     {
+      "id": "07-do-caderno-para-o-celular",
+      "titulo": "Do caderno para o celular",
+      "tipo": "post",
+      "status": "postado",
+      "data": "2026-12-08",
+      "hook": "Do caderno para o celular.",
+      "legenda": "Do caderno para o celular.\n\nComeçou no papel, passou pela planilha e virou sistema — porque com muita gente, muitos dias e muitos turnos, somar na mão vira retrabalho (e o erro entra junto).\n\nHoje o dia inteiro fica guardado em um lugar só. Sem copiar, sem conferir.\n\nVeja como funciona: aidtr.com.br/whats\n\n#controledegorjetas #restaurante #lanchonete #bar #gorjeta #gestaoderestaurantes #bastidores #franca #francasp",
+      "roteiro": null,
+      "video": null,
+      "arte": [
+        "postados/07-do-caderno-para-o-celular/arte/slide_01.png",
+        "postados/07-do-caderno-para-o-celular/arte/slide_02.png",
+        "postados/07-do-caderno-para-o-celular/arte/slide_03.png",
+        "postados/07-do-caderno-para-o-celular/arte/slide_04.png",
+        "postados/07-do-caderno-para-o-celular/arte/slide_05.png"
+      ],
+      "tem_arte": true
+    },
+    {
       "id": "08-falta-com-registro",
       "titulo": "Faltou? O registro diz",
       "tipo": "post",
@@ -203,9 +203,9 @@
   ],
   "contagem": {
     "aguardando": 1,
-    "aprovado": 1,
+    "aprovado": 0,
     "reprovado": 0,
-    "postado": 9,
+    "postado": 10,
     "reel": 2
   }
 }
