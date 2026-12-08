@@ -42,6 +42,14 @@ on:
 permissions:
   contents: read
 
+# Dois gatilhos podem se cruzar (agendador atrasado do GitHub + gatilho
+# externo do n8n): em vez de rodar ao mesmo tempo e duplo-enviar,
+# enfileira — o segundo lê a tabela "envios" e não repete o que o
+# primeiro já marcou. cancel-in-progress: false = ninguém é morto no meio.
+concurrency:
+  group: rotina-envio
+  cancel-in-progress: false
+
 jobs:
   rotina:
     runs-on: ubuntu-latest
