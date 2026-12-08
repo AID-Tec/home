@@ -38,6 +38,7 @@
 const fs = require('fs');
 const path = require('path');
 const { mandaEmail } = require('./smtp');
+const { escolheDuplicado } = require('./dedupe');
 
 /* ----------------------------- constantes ------------------------------- */
 /* Ritmo do projeto: rampa de aceleração (dono, 13/11/2026): 20/dia de
@@ -337,7 +338,14 @@ function montaLista(rows, statusAlvo) {
     if (inativo(x)) { cont.inativo++; return; }
 
     const chave = email.toLowerCase();
-    if (vistos.has(chave)) { duplicados++; return; }
+    /* duplicado = 1 envio só (regra do dono, 08/12, pendência 25): a
+       escolha de quem fica é de dedupe.js (testado em testes/). */
+    const atual = vistos.get(chave);
+    if (atual) {
+      duplicados++;
+      vistos.set(chave, escolheDuplicado(atual, x));
+      return;
+    }
     vistos.set(chave, x);
   });
 
