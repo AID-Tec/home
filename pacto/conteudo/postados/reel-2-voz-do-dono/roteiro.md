@@ -1,7 +1,11 @@
-# Reel 2 — voz do dono (2ª peça de vídeo)
+# Reel 2 — voz do dono (2ª peça de vídeo, publicada em 08/12/2026)
 
-Preparado em 18/11/2026. Publicação: data a definir pelo dono.
-Formato: 9:16, 30–45 s, voz do dono (mesmo pipeline do reel 1 — XTTS v2).
+Preparado em 18/11/2026; **publicado em 08/12/2026** via Graph API
+(`instagram.com/reel/DgtAAawSKxU/`) — ordem do dono no mesmo dia
+("já deveria ter feito"), superando a regra original de publicação
+manual no app com data a definir.
+Formato: 9:16, 53 s (o plano original pedia 30–45 s), voz do dono
+(mesmo pipeline do reel 1 — XTTS v2).
 
 ## Por que este roteiro
 
@@ -44,4 +48,5 @@ aidtr.com.br/whats"
 - **Números:** NENHUM número específico sem confirmação do dono antes
   de publicar (os ~60 funcionários/30 por turno são fala aproximada).
 - **CTA:** só `aidtr.com.br/whats` — nunca número de WhatsApp.
-- **Publicação:** manual no app (reels); data a definir pelo dono.
+- **Publicação:** feita em 08/12/2026 via Graph API (mesma cadeia do
+  reel 1); a publicação manual no app era a regra original (18/11).
