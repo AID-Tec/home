@@ -424,7 +424,10 @@ async function ritmoBanco(cfg, tok) {
    - interrupção automática: follow-up só sai de quem CONTINUA com status
      'email' — dono marcou 'nao'/'zap'/'ligou' etc. = acabou a sequência;
    - prospectos.hora_envio sobrescreve a faixa (é o campo que o monitor de
-     resposta ajusta quando a empresa responde numa hora específica). */
+     resposta ajusta quando a empresa responde numa hora específica);
+   - o dedupe por e-mail (1 envio por e-mail, regra do dono 08/12) já
+     aconteceu em montaLista via dedupe.js — este plano só vê 1 linha
+     por e-mail, por isso não há caso "mesmo e-mail 2x" aqui dentro. */
 function montaPlano(lista, envios, agora) {
   const porCnpj = new Map();
   (envios || []).forEach(e => {

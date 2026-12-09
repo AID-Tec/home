@@ -22,3 +22,14 @@ test('pendente x pendente -> fica o primeiro (1º contato único)', () => {
   const dois = { id: 2, email: 'a@b.c', status: 'pendente' };
   assert.strictEqual(escolheDuplicado(um, dois), um);
 });
+
+test('3 contatos no mesmo e-mail (pendente, email, pendente) -> final = email', () => {
+  // mesma dobra do montaLista (vistos.set(chave, escolheDuplicado(atual, x)))
+  const linhas = [
+    { id: 1, email: 'a@b.c', status: 'pendente' },
+    { id: 2, email: 'a@b.c', status: 'email' },
+    { id: 3, email: 'a@b.c', status: 'pendente' }
+  ];
+  const final = linhas.reduce((acc, x) => escolheDuplicado(acc, x));
+  assert.strictEqual(final, linhas[1]);
+});
