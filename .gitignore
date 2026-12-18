@@ -9,3 +9,8 @@ node_modules/
 # Segredos avulsos das ferramentas - NUNCA pro Git
 ferramentas/disparo/segredo.md
 ferramentas/**/segredo*
+
+# mp4 de item de reel: o video publicado vive em _revisao (video.txt aponta
+# pra ele) - nao duplicar o binario no repo do Pages
+pacto/conteudo/postados/reel-2-voz-do-dono-v4/reel.mp4
+pacto/conteudo/reprovados/reel-2-voz-do-dono/reel.mp4
