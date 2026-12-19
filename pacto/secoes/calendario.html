@@ -150,6 +150,17 @@
   var ITENS = {};    /* id -> {titulo, status do manifest} */
   var STATUS = {};   /* id -> status do banco (postado/aprovado/…) */
 
+  /* multi-região: e-mails do projeto visível (gg_projeto do painel; vazio =
+     Franca). Posts/conteúdo são da marca (comum). */
+  var PROJETOS_CFG = {
+    'gorjeta-franca':   {cidade:'Franca SP',   ritmo:40},
+    'gorjeta-salvador': {cidade:'Salvador BA', ritmo:40}
+  };
+  var PROJETO_ATUAL = '';
+  try { PROJETO_ATUAL = localStorage.getItem('gg_projeto') || ''; } catch (e) { PROJETO_ATUAL = ''; }
+  if (!PROJETOS_CFG[PROJETO_ATUAL]) PROJETO_ATUAL = 'gorjeta-franca';
+  function ritmoAtual(){ return (PROJETOS_CFG[PROJETO_ATUAL] || PROJETOS_CFG['gorjeta-franca']).ritmo; }
+
   function statusDe(id){
     return (STATUS[id] || (ITENS[id] && ITENS[id].status) || 'aguardando');
   }
@@ -187,7 +198,7 @@
         det = 'e-mails da rotina voltam no próximo dia útil';
       } else {
         tit = 'E-mails da rotina';
-        det = 'gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30 (ritmo do dia: 40/dia desde 18/11; era 20/dia na rampa)';
+        det = 'gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30 (ritmo do dia: ' + ritmoAtual() + '/dia · ' + PROJETO_ATUAL + ')';
       }
       html += '<div class="' + classe + '">' +
               '<div class="cal-dnum"><b>' + d.getDate() + '</b><span>' + DIAS[w] +
@@ -210,7 +221,7 @@
     var daSemana = rows.filter(function (r) {
       return r.enviado_em && new Date(r.enviado_em) >= segunda;
     });
-    $('calKMail').textContent = Array.from(new Set(deHoje.map(function (r) { return r.cnpj; }))).length + '/40';
+    $('calKMail').textContent = Array.from(new Set(deHoje.map(function (r) { return r.cnpj; }))).length + '/' + ritmoAtual();
     $('calKSem').textContent = daSemana.length + (daSemana.length === 1 ? ' envio' : ' envios');
 
     var idPost = AGENDA_IG[w];
@@ -256,10 +267,13 @@
         if (sz.error) throw sz.error;
         STATUS = {};
         (sz.data || []).forEach(function (x) { STATUS[x.id] = x.status; });
-        /* e-mails da rotina (números do dia) */
-        var ev = await sb.from('envios').select('cnpj,enviado_em');
+        /* e-mails da rotina do projeto visível (números do dia) */
+        var ev = await sb.from('envios').select('cnpj,enviado_em,projeto');
         if (ev.error) throw ev.error;
-        painelHoje(ev.data || []);
+        var evProj = (ev.data || []).filter(function (r) {
+          return (r.projeto || 'gorjeta-franca') === PROJETO_ATUAL;
+        });
+        painelHoje(evProj);
         desenharSemana();
         ok('conectado · ' + (mj.itens || []).length + ' conteúdos na fila');
       } catch (e) {

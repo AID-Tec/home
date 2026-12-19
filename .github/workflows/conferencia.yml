@@ -21,13 +21,13 @@ on:
   push:
     paths:
       - 'pacto/**'
-      - 'ferramentas/disparo/**'
+      - 'ferramentas/**'
       - '.github/workflows/rotina.yml'
       - '.github/workflows/conferencia.yml'
   pull_request:
     paths:
       - 'pacto/**'
-      - 'ferramentas/disparo/**'
+      - 'ferramentas/**'
       - '.github/workflows/rotina.yml'
       - '.github/workflows/conferencia.yml'
   workflow_dispatch:           # gatilho manual (teste)
@@ -49,8 +49,8 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Testes da ferramenta (extrator e varredor)
-        run: node --test ferramentas/disparo/testes/*.test.js
+      - name: Testes das ferramentas (projetos, extrator, varredor e vigia)
+        run: node --test ferramentas/projetos.test.js ferramentas/disparo/testes/*.test.js
 
       - name: Conferir páginas × código
         run: node ferramentas/disparo/confere_pagina.js

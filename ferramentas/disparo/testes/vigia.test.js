@@ -59,7 +59,7 @@ test('funcional: os crons do rotina.yml batem com GATILHOS_UTC do vigia', () => 
 // T-02.06 · Vigia julga o último dia útil quando roda atrasado (D-06)
 // ---------------------------------------------------------------------------
 
-const { diaJulgado, rotuloDia, julga } = require('../vigia.js');
+const { diaJulgado, rotuloDia, julga, projetoDoRun } = require('../vigia.js');
 
 test('diaJulgado: depois das 19h julga o próprio dia', () => {
   assert.strictEqual(diaJulgado({ iso: '2026-12-01', hora: 20 }), '2026-12-01');
@@ -124,4 +124,37 @@ test('julga: tudo certo devolve ok (sem motivos de problema)', () => {
 
 test('rotuloDia devolve "seg 30/11" para 2026-11-30', () => {
   assert.strictEqual(rotuloDia('2026-11-30'), 'seg 30/11');
+});
+
+// ---------------------------------------------------------------------------
+// Multi-região: runs atribuídos ao projeto pelo run-name ("[<tag>]")
+// ---------------------------------------------------------------------------
+
+test('projetoDoRun: "[<tag>]" define o dono do run; sem marca = projeto padrão', () => {
+  assert.strictEqual(projetoDoRun({ name: 'Pacto · rotina de envio [gorjeta-salvador]' }), 'gorjeta-salvador');
+  assert.strictEqual(projetoDoRun({ name: 'Pacto · rotina de envio [gorjeta-franca]' }), 'gorjeta-franca');
+  assert.strictEqual(projetoDoRun({ name: 'Pacto · rotina de envio' }), 'gorjeta-franca');
+  assert.strictEqual(projetoDoRun({ name: 'x', display_title: 'rotina [gorjeta-salvador]' }), 'gorjeta-salvador');
+});
+
+test('julga: projeto manual sem dispatch e fila vazia = ok (não cobra cron)', () => {
+  const v = julga({
+    manual: true,
+    agendados: [], rodando: 0, falhou: 0, faltando: [],
+    enviados: 0, fila: { vencidos: 0, aguardando: 10 },
+    neg: { paradas: 0, cont: { demo: 0, ligou: 0, zap: 0 } },
+  });
+  assert.strictEqual(v.nivel, 'ok');
+  assert.deepStrictEqual(v.motivos, []);
+});
+
+test('julga: projeto manual com fila vencida e sem dispatch = alerta (não erro de cron)', () => {
+  const v = julga({
+    manual: true,
+    agendados: [], rodando: 0, falhou: 0, faltando: [],
+    enviados: 0, fila: { vencidos: 12, aguardando: 10 },
+    neg: { paradas: 0, cont: { demo: 0, ligou: 0, zap: 0 } },
+  });
+  assert.strictEqual(v.nivel, 'alerta');
+  assert.ok(v.motivos.some(m => m.includes('dispatch manual')), v.motivos.join(' | '));
 });

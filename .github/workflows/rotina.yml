@@ -22,6 +22,9 @@
 # modo sigilo sozinha quando detecta CI=true (nenhum e-mail de prospecto no log).
 # =============================================================================
 name: Pacto · rotina de envio
+# run-name carrega a tag do projeto: é por ele que vigia/auditoria atribuem
+# cada run ao seu projeto (agendados = gorjeta-franca; dispatch = escolhido)
+run-name: Pacto · rotina de envio [${{ github.event.inputs.projeto || 'gorjeta-franca' }}]
 
 on:
   schedule:
@@ -37,6 +40,13 @@ on:
         description: 'Enviar de verdade (vazio = só mostra o plano)'
         type: boolean
         default: false
+      projeto:
+        description: 'Projeto/região (tag) da operação'
+        type: choice
+        options:
+          - gorjeta-franca
+          - gorjeta-salvador
+        default: gorjeta-franca
 
 # permissão mínima: o job só lê o código; os segredos vêm do cofre do repo
 permissions:
@@ -47,7 +57,7 @@ permissions:
 # enfileira — o segundo lê a tabela "envios" e não repete o que o
 # primeiro já marcou. cancel-in-progress: false = ninguém é morto no meio.
 concurrency:
-  group: rotina-envio
+  group: rotina-envio-${{ github.event.inputs.projeto || 'gorjeta-franca' }}
   cancel-in-progress: false
 
 jobs:
@@ -56,6 +66,7 @@ jobs:
     timeout-minutes: 30
     # variáveis de ambiente = segredos do cofre (nunca aparecem no YAML)
     env:
+      PROJETO: ${{ github.event.inputs.projeto || 'gorjeta-franca' }}
       BREVO_SMTP_KEY: ${{ secrets.BREVO_SMTP_KEY }}   # senha de envio (xsmtpsib-)
       BREVO_SMTP_USER: ${{ secrets.BREVO_SMTP_USER }} # login SMTP
       BREVO_SMTP_HOST: ${{ secrets.BREVO_SMTP_HOST }} # servidor
@@ -95,8 +106,9 @@ jobs:
         # motivo, escondendo erro de verdade atrás de alarme falso.
         run: |
           set -euo pipefail
-          FLAGS="--rotina"
-          # agendamento automático envia; gatilho manual só envia se pedir
+          PROJ="${PROJETO:-gorjeta-franca}"
+          FLAGS="--rotina --projeto $PROJ"
+          # agendamento automático envia (Franca); gatilho manual escolhe o projeto e só envia se pedir
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.enviar }}" = "true" ]; then
             FLAGS="$FLAGS --enviar"
           fi
@@ -127,7 +139,7 @@ jobs:
             exit 0
           fi
           curl -fsS -m 45 -X POST -H 'Content-Type: application/json' \
-            -d '{"origem":"github-actions","gatilho":"${{ github.event_name }}"}' \
+            -d '{"origem":"github-actions","gatilho":"${{ github.event_name }}","projeto":"'"${PROJETO:-gorjeta-franca}"'"}' \
             "$N8N_WEBHOOK" || true
 
       # ---------------------------------------------------------------------
@@ -180,7 +192,10 @@ jobs:
             RESUMO="ritmo do dia cumprido ou fora da janela — não é falha"
           fi
 
-          MENSAGEM="Gatilho: ${GATILHO} · run #${RUN_NUM}"
+          PROJ="${PROJETO:-gorjeta-franca}"
+          MARCA=""
+          if [ "$PROJ" != "gorjeta-franca" ]; then MARCA=" [$PROJ]"; fi
+          MENSAGEM="Projeto: ${PROJ} · gatilho: ${GATILHO} · run #${RUN_NUM}"
           if [ -n "$RESUMO" ]; then
             MENSAGEM="${MENSAGEM}\n${RESUMO}"
           fi
@@ -189,7 +204,7 @@ jobs:
           BODY=$(node -e '
             const [titulo, mensagem] = [process.argv[1], process.argv[2].replace(/\\n/g, "\n")];
             process.stdout.write(JSON.stringify({ fonte: "github-actions", titulo, mensagem }));
-          ' "${ICONE} Pacto · rotina ${PALAVRA}" "$MENSAGEM")
+          ' "${ICONE} Pacto · rotina${MARCA} ${PALAVRA}" "$MENSAGEM")
 
           # 1) tenta a máquina (WhatsApp + Telegram); 2) se o PC estiver off,
           #    cai para o Render (Telegram), para nunca ficar sem aviso.

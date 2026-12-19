@@ -28,18 +28,34 @@
    (o log do Actions é público, mesma regra do modo sigilo do disparar.js).
 
    Uso:
-     node vigia.js               avisa (é o que o Actions roda)
-     node vigia.js --sem-aviso   só imprime o que seria mandado (teste)
+     node vigia.js                          avisa (é o que o Actions roda)
+     node vigia.js --sem-aviso              só imprime o que seria mandado (teste)
+     node vigia.js --projeto gorjeta-salvador   vigia outra região (padrão: franca)
    ========================================================================= */
 'use strict';
 
 const { execFileSync } = require('child_process');
 const path = require('path');
+const { PROJETO_PADRAO, PROJETOS, achaProjeto, projetoDosArgs } = require('../projetos');
 
 const BASE = path.join(__dirname, '..', '..');
 const ARQ_ENV = path.join(BASE, '.env');
 const NOME_WORKFLOW = 'Pacto · rotina de envio';
-const RITMO_DIA = 40;  // degrau 2 da rampa (aplicado 19/11 — ver disparar.js)
+/* multi-região: --projeto TAG (padrão gorjeta-franca) escolhe os dados do
+   banco e o ritmo; o catálogo fica em ferramentas/projetos.js. Flag sem valor
+   = erro claro (exit 2); nunca cai calada em Franca. */
+const _brutoProjeto = projetoDosArgs(process.argv.slice(2));
+if (_brutoProjeto === '') {
+  console.error('--projeto sem valor (use: ' + Object.keys(PROJETOS).join(', ') + ')');
+  process.exit(2);
+}
+const PROJETO = _brutoProjeto === null ? PROJETO_PADRAO : _brutoProjeto;
+let PROJ;
+try { PROJ = achaProjeto(PROJETO); } catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+const RITMO_DIA = PROJ.ritmo;  // ritmo do projeto (ver ferramentas/projetos.js)
 const NEG_DIAS_UTEIS = 5;               // negociação parada: demo/ligou/zap sem
                                         // movimento há 5 dias úteis (dono, 13/11/2026)
 const TZ = 'America/Sao_Paulo';
@@ -115,6 +131,15 @@ function gatilhosFaltando(runs) {
   return faltando;
 }
 
+/* Projeto dono de um run do rotina.yml (multi-região): o run-name carrega
+   "[<tag>]" — agendados = gorjeta-franca; workflow_dispatch = projeto
+   escolhido. Run antigo sem marca pertence ao projeto padrão. */
+function projetoDoRun(run) {
+  const txt = String((run && run.name) || '') + ' ' + String((run && run.display_title) || '');
+  const m = /\[(gorjeta-[a-z0-9-]+)\]/.exec(txt);
+  return m ? m[1] : PROJETO_PADRAO;
+}
+
 /* -------------------------- painel e fila ------------------------------- */
 /* login do painel (mesma autenticação para todas as leituras) */
 async function loginPainel(cfg, env) {
@@ -126,9 +151,6 @@ async function loginPainel(cfg, env) {
   if (!r.ok) throw new Error('login do painel falhou (' + r.status + ')');
   return (await r.json()).access_token;
 }
-
-const PROJETO = 'gorjeta-franca';  /* tag do projeto (CRM, dono 19/11) — projeto
-                                      novo = troque aqui (mesma tag do banco) */
 
 async function enviadosHoje(cfg, tok, isoDia) {
   const ini = isoDia + 'T03:00:00.000Z';            // 00:00 de Brasília
@@ -179,11 +201,12 @@ async function negociacoesParadas(cfg, tok, isoHoje) {
 }
 
 /* fila: reaproveita o dry-run testado do disparar.js (nada sai no --rotina) */
-function lerFila() {
+function lerFila(projeto) {
   const vazio = { vencidos: null, aguardando: null };
   let out = '';
   try {
-    out = execFileSync(process.execPath, [path.join(__dirname, 'disparar.js'), '--rotina'],
+    out = execFileSync(process.execPath,
+      [path.join(__dirname, 'disparar.js'), '--rotina', '--projeto', projeto || PROJETO],
       { cwd: BASE, encoding: 'utf8', timeout: 180000, env: process.env,
         maxBuffer: 8 * 1024 * 1024 });
   } catch (e) {
@@ -224,12 +247,18 @@ function rotuloDia(iso) {
 function julga(c) {
   let nivel = 'ok';
   const motivos = [];
-  if (c.agendados.length === 0 && c.rodando === 0) {
+  const manual = !!c.manual;   /* projeto sem cron (piloto): só dispatch manual */
+  if (!manual && c.agendados.length === 0 && c.rodando === 0) {
     nivel = 'erro';
     motivos.push('NENHUM gatilho disparou — o cron não rodou.');
   } else if (c.faltando.length) {
     nivel = 'alerta';
     motivos.push('gatilho das ' + c.faltando.join(' e ') + ' não disparou (ou está atrasado).');
+  }
+  if (manual && c.agendados.length === 0 && c.rodando === 0 &&
+      (c.fila.vencidos || 0) > 0) {
+    if (nivel === 'ok') nivel = 'alerta';
+    motivos.push('fila com ' + c.fila.vencidos + ' vencido(s) e nenhum dispatch manual hoje — rode o workflow à mão.');
   }
   if (c.falhou) {
     if (nivel !== 'erro') nivel = 'alerta';
@@ -299,22 +328,28 @@ async function main() {
      anterior (o agendador atrasa e o vigia cai na madrugada — D-06) */
   const dia = diaJulgado(hoje);
   const atrasado = dia !== hoje.iso;
-  const runs = (rr.workflow_runs || []).filter(r => brt(new Date(r.created_at)).iso === dia);
-  const agendados = runs.filter(r => (r.event || '') === 'schedule');
+  /* multi-região: cada run pertence a UM projeto (run-name "[<tag>]").
+     Só entram no veredito os runs do projeto deste vigia; o piloto de um
+     projeto sem cron (manual) é julgado só pelos dispatches manuais dele. */
+  const manual = PROJETO !== PROJETO_PADRAO;
+  const runs = (rr.workflow_runs || [])
+    .filter(r => brt(new Date(r.created_at)).iso === dia)
+    .filter(r => projetoDoRun(r) === PROJETO);
+  const agendados = manual ? runs : runs.filter(r => (r.event || '') === 'schedule');
   const ok = runs.filter(r => r.conclusion === 'success').length;
   const falhou = runs.filter(r => r.conclusion === 'failure').length;
   const rodando = runs.filter(r => r.status === 'queued' || r.status === 'in_progress').length;
-  const faltando = gatilhosFaltando(agendados);
+  const faltando = manual ? [] : gatilhosFaltando(agendados);
 
   /* 2) quanto saiu no dia julgado + fila + negociação parada */
   const cfg = cfgApp();
   const tokPainel = await loginPainel(cfg, env);
   const enviados = await enviadosHoje(cfg, tokPainel, dia);
   const neg = await negociacoesParadas(cfg, tokPainel, hoje.iso);
-  const fila = lerFila();
+  const fila = lerFila(PROJETO);
 
   /* 3) veredito do dia julgado (sempre completo — função pura, testada) */
-  const v = julga({ agendados, rodando, falhou, faltando, enviados, fila, neg });
+  const v = julga({ agendados, rodando, falhou, faltando, enviados, fila, neg, manual });
   const nivel = v.nivel;
   const motivos = v.motivos;
   if (atrasado) {
@@ -323,13 +358,16 @@ async function main() {
   }
 
   const icone = nivel === 'erro' ? '🔴' : nivel === 'alerta' ? '⚠️' : '✅';
-  const titulo = icone + ' Pacto · vigia ' + rotuloDia(dia) + ' ' +
+  const marcaProjeto = PROJETO === PROJETO_PADRAO ? '' : ' [' + PROJETO + ']';
+  const titulo = icone + ' Pacto · vigia' + marcaProjeto + ' ' + rotuloDia(dia) + ' ' +
     (nivel === 'ok' ? '— tudo certo' : nivel === 'alerta' ? '— atenção' : '— PROBLEMA');
 
   const linhas = [
     rotuloDia(dia) + (atrasado ? ' (julgado em ' + hoje.rotulo + ')' : ''),
-    'gatilhos: ' + (agendados.length + rodando) + ' de ' + GATILHOS_UTC.length +
-      (ok ? ' · ' + ok + ' ok' : '') + (falhou ? ' · ' + falhou + ' falhou ❌' : ''),
+    manual ? ('dispatches manuais: ' + runs.length +
+      (ok ? ' · ' + ok + ' ok' : '') + (falhou ? ' · ' + falhou + ' falhou ❌' : ''))
+      : ('gatilhos: ' + (agendados.length + rodando) + ' de ' + GATILHOS_UTC.length +
+      (ok ? ' · ' + ok + ' ok' : '') + (falhou ? ' · ' + falhou + ' falhou ❌' : '')),
     'enviados: ' + enviados + ' de ' + RITMO_DIA,
     'fila: ' + (fila.vencidos != null ? fila.vencidos + ' vencidos' : '?') +
       (fila.aguardando != null ? ' · ' + fila.aguardando + ' aguardando' : '')
@@ -361,4 +399,4 @@ if (require.main === module) {
 }
 
 /* exportado só para os testes (testes/vigia.test.js) — o CLI é o main acima */
-module.exports = { gatilhosFaltando, GATILHOS_UTC, brt, diaJulgado, rotuloDia, julga };
+module.exports = { gatilhosFaltando, GATILHOS_UTC, brt, diaJulgado, rotuloDia, julga, projetoDoRun };

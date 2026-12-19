@@ -13,10 +13,10 @@
    achou 1 e era rastro de rastreio do Wix (sentry-next.wixpress.com) —
    reprovado no teste, entao fica de fora ate ser confiavel.
    ========================================================================== */
-const { Client } = require('pg');
 const { spawnSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { PROJETO_PADRAO, PROJETOS, achaProjeto, projetoDosArgs } = require('../projetos');
 
 const ARGS = (() => {
   const a = { limite: 100000, profundidade: 3, conc: 2 };
@@ -25,13 +25,33 @@ const ARGS = (() => {
     if (p === '--limite') a.limite = parseInt(process.argv[++i], 10);
     else if (p === '--profundidade') a.profundidade = parseInt(process.argv[++i], 10);
     else if (p === '--base') a.base = process.argv[++i];
+    else if (p === '--cidade') a.cidade = process.argv[++i];
+    else if (p === '--projeto') i++;            /* lido por projetoDosArgs abaixo */
+    else if (p === '--regiao') a.regiao = process.argv[++i];
   }
   return a;
 })();
+/* multi-região: --projeto presente sem valor = erro claro (exit 2); ausente
+   = env PROJETO > padrão (Franca). */
+const _brutoProjeto = projetoDosArgs(process.argv.slice(2));
+if (_brutoProjeto === '') {
+  console.error('--projeto sem valor (use: ' + Object.keys(PROJETOS).join(', ') + ')');
+  process.exit(2);
+}
+ARGS.projeto = _brutoProjeto !== null ? _brutoProjeto : (process.env.PROJETO || PROJETO_PADRAO);
+let PROJ;
+try { PROJ = achaProjeto(ARGS.projeto); } catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
 
 const CFG = {
   tabela: process.env.TABELA || 'prospectos',
-  cidade: ARGS.base || process.env.CIDADE || 'Franca SP',
+  /* multi-região: --projeto TAG limita a fila no banco; cidade/região saem
+     do catálogo ferramentas/projetos.js e podem ser sobrescritas */
+  projeto: PROJ.tag,
+  regiao: ARGS.regiao || process.env.REGIAO || PROJ.regiao,
+  cidade: ARGS.base || ARGS.cidade || process.env.CIDADE || PROJ.cidade,
   binario: process.env.GMAPS_BIN ||
     'C:\\Users\\Dyeison\\AppData\\Local\\Temp\\opencode\\gmaps\\gmaps.exe',
   pasta: process.env.GMAPS_PASTA ||
@@ -58,21 +78,22 @@ const nomeNorm = s => String(s || '').toLowerCase()
    CNAE que veio forjado na base. */
 const CATEGORIA_ALVO = /restaur|self.?service|churrasc|steak|pizz|sushi|lanch|pastel|hamburg|dog|dogu|acai|cafe|cafeteria|padari|confeit|docer|sorveter|bar\b|pub|cantina|buffet|esfiha|kebab|marmit|comida|gastronom|trattoria|parrilla|bistr|tempero|cozinha|delivery/i;
 
-const c = new Client({
-  host: process.env.PGHOST || 'aws-0-us-east-1.pooler.supabase.com',
-  port: parseInt(process.env.PGPORT || '6543', 10),
-  database: process.env.PGDATABASE || 'postgres',
-  user: process.env.PGUSER || 'postgres.uewqkwmzpmnpebdsldto',
-  password: process.env.PGPASSWORD,
-  ssl: { rejectUnauthorized: false }
-});
-
 (async () => {
   if (!fs.existsSync(CFG.binario)) {
     console.log('binario do gosom nao encontrado em:', CFG.binario);
     console.log('baixe em: https://github.com/gosom/google-maps-scraper/releases');
     process.exit(1);
   }
+  /* pg sob demanda: flag inválida/vazia sai (exit 2) antes de exigir pg */
+  const { Client } = require('pg');
+  const c = new Client({
+    host: process.env.PGHOST || 'aws-0-us-east-1.pooler.supabase.com',
+    port: parseInt(process.env.PGPORT || '6543', 10),
+    database: process.env.PGDATABASE || 'postgres',
+    user: process.env.PGUSER || 'postgres.uewqkwmzpmnpebdsldto',
+    password: process.env.PGPASSWORD,
+    ssl: { rejectUnauthorized: false }
+  });
   await c.connect();
 
   // colunas novas (idempotente)
@@ -89,9 +110,10 @@ const c = new Client({
   const pend = await c.query(`
     select id, nome, telefone from ${CFG.tabela}
     where status <> 'fora'
+      and projeto = $1
       and (maps_em is null or maps_em < now() - interval '90 days')
-    order by id limit ${ARGS.limite}`);
-  console.log(`pendentes: ${pend.rowCount} | cidade: ${CFG.cidade}`);
+    order by id limit ${ARGS.limite}`, [CFG.projeto]);
+  console.log(`pendentes: ${pend.rowCount} | cidade: ${CFG.cidade} | projeto: ${CFG.projeto}`);
   if (!pend.rowCount) { await c.end(); return; }
 
   /* Pipeline em 4 etapas: (1) escreve as consultas "nome" + cidade numa
@@ -100,8 +122,9 @@ const c = new Client({
      depois; (4) grava categoria/nota/site ao lado do cadastro. */
   // 1) gera as consultas — nome + cidade, aspas pra prender o nome inteiro
   fs.mkdirSync(CFG.pasta, { recursive: true });
-  const arqIn = path.join(CFG.pasta, 'consulta_padrao.txt');
-  const arqOut = path.join(CFG.pasta, 'resultado_padrao.json');
+  const sufixo = PROJ.tag === PROJETO_PADRAO ? 'padrao' : PROJ.tag;
+  const arqIn = path.join(CFG.pasta, 'consulta_' + sufixo + '.txt');
+  const arqOut = path.join(CFG.pasta, 'resultado_' + sufixo + '.json');
   fs.writeFileSync(arqIn,
     pend.rows.map(r => `"${r.nome}" ${CFG.cidade}`).join('\n'), 'utf8');
   if (fs.existsSync(arqOut)) fs.unlinkSync(arqOut);
@@ -142,7 +165,8 @@ const c = new Client({
   console.log(`\nMaps devolveu ${linhas.length} estabelecimentos`);
 
   // 2) cruzamento de volta: telefone primeiro, depois nome
-  const base = await c.query(`select id, nome, telefone, email from ${CFG.tabela}`);
+  const base = await c.query(`select id, nome, telefone, email from ${CFG.tabela} where projeto = $1`,
+    [CFG.projeto]);
   const porTel = new Map(), porNome = new Map();
   base.rows.forEach(r => {
     const t = normTel(r.telefone);
@@ -217,7 +241,7 @@ const c = new Client({
            count(*) filter (where coalesce(nota_maps,'')<>'')::int com_nota,
            count(*) filter (where coalesce(site_maps,'')<>'')::int com_site,
            count(*) filter (where coalesce(avaliacoes_maps,0) < 30)::int poucas_avaliacoes
-    from ${CFG.tabela} where status <> 'fora'`);
+    from ${CFG.tabela} where status <> 'fora' and projeto = $1`, [CFG.projeto]);
   console.log('\n=== RESUMO MAPS NA BASE ===', JSON.stringify(resumo.rows[0]));
   await c.end();
 })().catch(e => { console.log('ERRO', e.message); process.exit(1); });

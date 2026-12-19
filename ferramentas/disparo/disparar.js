@@ -16,8 +16,9 @@
    - quem ainda está "sem decisão" (fora do segmento/CNPJ inativo que o dono
      não olhou) NÃO recebe: primeiro ele decide na validação.
 
-   Agendamento: o modo --rotina roda 3x/dia no GitHub Actions (9h, 15h e 18h,
-   seg–sex) — quem acorda o envio é o agendador, não ninguém lembrando. Por
+   Agendamento: o modo --rotina roda no GitHub Actions nos 6 gatilhos do dia
+   (9h07, 13h07, 15h07, 17h07, 18h07 e 19h30, seg–sex) — quem acorda o envio
+   é o agendador, não ninguém lembrando. Por
    isso o histórico (tabela envios) mora no BANCO: no CI não existe arquivo
    local, e é o histórico que diz o que venceu hoje.
 
@@ -30,7 +31,7 @@
 
    Uso (ritmo do projeto: 40 por dia — não é cota do Brevo, é cadência):
      node disparar.js                          # só mostra o plano (dry-run)
-     node disparar.js --enviar                 # manda os 10 do dia
+     node disparar.js --enviar                 # manda o lote do dia (até o ritmo do projeto)
      node disparar.js --limite 3 --enviar      # teste pequeno antes do bloco
      node disparar.js --copy email_2 --status email --enviar   # follow-up D+4
    ========================================================================== */
@@ -39,16 +40,30 @@ const fs = require('fs');
 const path = require('path');
 const { mandaEmail } = require('./smtp');
 const { escolheDuplicado } = require('./dedupe');
+const { PROJETO_PADRAO, PROJETOS, achaProjeto, projetoDosArgs } = require('../projetos');
 
 /* ----------------------------- constantes ------------------------------- */
+/* Projeto/região (multi-região): --projeto TAG escolhe a tag do banco
+   (prospectos/envios/campanhas) e o catálogo ferramentas/projetos.js dá
+   cidade, região geográfica, DDD e ritmo. Padrão = Franca quando a flag NÃO
+   veio; flag sem valor/tag desconhecida = erro claro (exit 2). */
+const _brutoProjeto = projetoDosArgs(process.argv.slice(2));
+if (_brutoProjeto === '') {
+  console.error('--projeto sem valor (use: ' + Object.keys(PROJETOS).join(', ') + ')');
+  process.exit(2);
+}
+const PROJETO = _brutoProjeto === null ? PROJETO_PADRAO : _brutoProjeto;
+let PROJ;
+try { PROJ = achaProjeto(PROJETO); } catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
 /* Ritmo do projeto: rampa de aceleração (dono, 13/11/2026): 20/dia de
    13/11 a 17/11; 40/dia a partir de 18/11. Não é limite técnico — a cota do
    Brevo (plano gratuito) é 300/dia — é cadência: horário comercial,
-   resposta acompanhada. Quiser mudar o ritmo, mude AQUI (o tool passa a
-   exigir esse máximo). */
-const RITMO_DIA = 40;   // degrau 2 da rampa (aplicado 19/11 — lembrete de 18/11)
-const PROJETO = 'gorjeta-franca';  /* tag do projeto (CRM, dono 19/11) — projeto
-                                      novo = troque aqui (mesma tag do banco) */
+   resposta acompanhada. Quiser mudar o ritmo, mude em ferramentas/projetos.js
+   (o tool passa a exigir esse máximo). */
+const RITMO_DIA = PROJ.ritmo;
 const COTA_TECNICA = 300;   // teto técnico do Brevo (plano gratuito) — nunca sugerido
 const PAUSA_MS = 400;      // respiro entre envios (e não estoura a cota)
 
@@ -107,7 +122,8 @@ const ARQ_ENV = path.join(__dirname, '..', '..', '.env');   /* central do projet
 const ARQ_CHAVES = process.env.LOCALAPPDATA
   ? path.join(process.env.LOCALAPPDATA, 'aid', 'chaves.env')
   : path.join(process.env.HOME || process.env.USERPROFILE || '.', '.aid', 'chaves.env');
-const ARQ_RITMO = path.join(path.dirname(ARQ_CHAVES), 'ritmo.json');
+const ARQ_RITMO = path.join(path.dirname(ARQ_CHAVES),
+  PROJETO === PROJETO_PADRAO ? 'ritmo.json' : 'ritmo-' + PROJETO + '.json');
 const BREVO = 'https://api.brevo.com/v3/smtp/email';
 
 /* --- ritmo do dia em arquivo local (vale mesmo sem acesso à API de stats) --- */
@@ -195,6 +211,9 @@ function leArgs(argv) {
     else if (a === '--sem-bcc') o.bcc = null;
     else if (a === '--de') o.de = pega(++i, '--de');
     else if (a === '--forcar') o.forcar = true;
+    /* --projeto já foi lido no topo por projetoDosArgs(): aqui só consome o valor */
+    else if (a === '--projeto') i++;
+    else if (a.indexOf('--projeto=') === 0) { /* já lido no topo */ }
     else if (a === '--fora-horario') o.foraHorario = true;
     else if (a === '--ajuda' || a === '--help' || a === '-h') o.ajuda = true;
     else { console.error('argumento desconhecido: ' + a + ' (use --ajuda)'); process.exit(2); }
@@ -399,7 +418,7 @@ async function leEnvios(cfg, tok) {
 async function gravaEnvio(cfg, tok, p, copy) {
   await rest(cfg, tok, 'envios', 'POST', [{
     cnpj: p.cnpj, email: p.email, copy: copy, hora: brl(new Date()).hora,
-    projeto: PROJETO, enviado_em: new Date().toISOString()
+    projeto: PROJETO, regiao: PROJ.regiao, enviado_em: new Date().toISOString()
   }], { Prefer: 'return=minimal' });
 }
 
@@ -476,18 +495,20 @@ function montaPlano(lista, envios, agora) {
 /* -------------------------------- ajuda --------------------------------- */
 const AJUDA = `
 Disparo automático do Pacto Gorjeta (pelo Brevo — SMTP ou API conforme a chave)
+Projeto: ${PROJETO} · ${PROJ.cidade} · região ${PROJ.regiao}
 
 Ritmo do projeto: ${RITMO_DIA} e-mails por dia, em horário comercial
-(seg–sex, 8h às 20h de Brasília). A lista atual leva ~${Math.ceil(242 / RITMO_DIA)} dias
-nesse ritmo — é de propósito: poucos por dia dá pra acompanhar resposta.
+(seg–sex, 8h às 20h de Brasília). O ritmo vem do catálogo do projeto
+(ferramentas/projetos.js) — é de propósito: poucos por dia dá pra acompanhar resposta.
 (O Brevo deixaria ir a ${COTA_TECNICA}/dia de graça; aqui isso nunca é sugerido.)
 
   node disparar.js                       dry-run: mostra o plano, NÃO envia
   node disparar.js --teste               1 e-mail só pra você (valida a chave)
-  node disparar.js --enviar              manda os ${RITMO_DIA} do dia
+  node disparar.js --enviar              manda o lote do dia (até ${RITMO_DIA})
   node disparar.js --limite 3 --enviar   teste pequeno (antes do bloco do dia)
   node disparar.js --rotina              o que VENCEU neste gatilho (modo agendado)
-  node disparar.js --rotina --enviar     ← o que o GitHub Actions roda 9h/15h/18h
+  node disparar.js --rotina --enviar     ← o que o GitHub Actions roda nos 6 gatilhos do dia
+  node disparar.js --projeto ${PROJETO}  opera outra região (ex.: gorjeta-salvador)
 
 Modo --rotina (o agendador é quem acorda, ninguém precisa lembrar)
   A sequência é decidida pelo histórico (tabela envios):
@@ -497,6 +518,7 @@ Modo --rotina (o agendador é quem acorda, ninguém precisa lembrar)
   dono marcou "não quer"/"ligou"/etc = sequência cortada na hora.
 
 Opções
+  --projeto TAG     projeto/região (padrão: ${PROJETO_PADRAO}; ex.: gorjeta-salvador)
   --limite N        quantos envia nesta rodada (padrão e máximo: ${RITMO_DIA})
   --copy CHAVE      qual copy manda (padrão: email_1). Aprovadas: email_1, email_2, email_3
   --status LISTA    de quem recebe (padrão: pendente). Pro follow-up D+4: --status email
@@ -552,7 +574,8 @@ Chave do Brevo: uma vez só, rode .\\guarda_chave.ps1 (guarda fora do Git).
     process.exit(3);
   }
 
-  console.log('Pacto Gorjeta · disparo ' + (args.enviar ? 'REAL' : '(dry-run — nada sai)'));
+  console.log('Pacto Gorjeta · disparo ' + (args.enviar ? 'REAL' : '(dry-run — nada sai)') +
+    ' · projeto ' + PROJETO + ' (' + PROJ.cidade + ')');
   const tok = await entrar(cfg, emailPacto, senhaPacto);
   console.log('painel conectado ✓');
 

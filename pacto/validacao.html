@@ -194,6 +194,18 @@
 let sb = null;
 let BASE = [];
 let FILTRO = 'fora';
+/* multi-região: espelho de ferramentas/projetos.js. A validação segue o
+   projeto escolhido no painel (gg_projeto); vazio = todos os projetos. */
+const PROJETOS_CFG = {
+  'gorjeta-franca':   {cidade:'Franca SP',   cidadeCurta:'Franca',   regiao:'franca-sp',   ddd:'16'},
+  'gorjeta-salvador': {cidade:'Salvador BA', cidadeCurta:'Salvador', regiao:'salvador-ba', ddd:'71'}
+};
+let PROJETO_ATUAL = '';
+try { PROJETO_ATUAL = localStorage.getItem('gg_projeto') || ''; } catch (e) { PROJETO_ATUAL = ''; }
+if (PROJETO_ATUAL && !PROJETOS_CFG[PROJETO_ATUAL]) PROJETO_ATUAL = '';
+function cfgDoItem(it){
+  return PROJETOS_CFG[(it && it.projeto) || PROJETO_ATUAL || 'gorjeta-franca'] || PROJETOS_CFG['gorjeta-franca'];
+}
 /* CÓDIGO MORTO (p/ remoção): só incrementada em decide(), nunca lida —
    nenhum texto da tela usa a contagem (o total sai do filtro em pintar()). */
 let DECIDIDAS = 0;
@@ -308,12 +320,13 @@ function pintar(){
     html +=     '<button class="btn tirar" data-i="' + i + '" data-a="tirar"' + (foraJa ? ' disabled' : '') + '>✗ Tirar da lista</button>';
     html +=   '</div>';
 
+    const cfgIt = cfgDoItem(it);
     html +=   '<div class="busca3">';
     html +=     '<a target="_blank" rel="noopener" href="https://www.google.com/search?q=' +
-                encodeURIComponent('"' + it.nome + '" Franca SP') + '">🔍 conferir no Google</a>';
+                encodeURIComponent('"' + it.nome + '" ' + cfgIt.cidade) + '">🔍 conferir no Google</a>';
     html +=     '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/' +
-                encodeURIComponent(it.nome + ' Franca SP') + '">🗺 mapa</a>';
-    html +=     (it.site ? '<a target="_blank" rel="noopener" href="https://' + esc(it.site) + '">🌐 site</a>' : '<a target="_blank" rel="noopener" href="https://www.google.com/search?q=' + encodeURIComponent('site:instagram.com "' + it.nome + '" Franca') + '">📸 insta</a>');
+                encodeURIComponent(it.nome + ' ' + cfgIt.cidade) + '">🗺 mapa</a>';
+    html +=     (it.site ? '<a target="_blank" rel="noopener" href="https://' + esc(it.site) + '">🌐 site</a>' : '<a target="_blank" rel="noopener" href="https://www.google.com/search?q=' + encodeURIComponent('site:instagram.com "' + it.nome + '" ' + cfgIt.cidadeCurta) + '">📸 insta</a>');
     html +=   '</div>';
     html += '</div>';
   });
@@ -353,8 +366,10 @@ function decide(it, novo, btn){
   const agora = new Date().toISOString();
   /* qualquer decisão (manter ou tirar) deixa registro: revisado_em marca que
      o dono OLHOU e decidiu — é o que deixa o passo 1 do fluxo fechar */
+  const projItem = it.projeto || 'gorjeta-franca';
   sb.from('prospectos').update({ status: novo, revisado_em: agora, atualizado_em: agora })
     .eq('cnpj', it.cnpj)
+    .eq('projeto', projItem)
     .then(function(r){
       if (r.error) throw r.error;
       it.status = novo;
@@ -408,13 +423,17 @@ AID.entrar().then(function(sess){
   if (!sess) return;
   sb = AID.sb;
   sb.from('prospectos')
-    .select('cnpj,nome,razao,cnae_real,atividade,situacao,email,telefone,bairro,status,revisado_em,zap_web,site,instagram')
+    .select('cnpj,nome,razao,cnae_real,atividade,situacao,email,telefone,bairro,status,revisado_em,zap_web,site,instagram,projeto')
     .order('nome')
     .then(function(r){
       if (r.error) throw r.error;
-      BASE = r.data || [];
+      BASE = (r.data || []).filter(function(x){
+        return !PROJETO_ATUAL || (x.projeto || 'gorjeta-franca') === PROJETO_ATUAL;
+      });
       pintar();
-      document.getElementById('sync').textContent = 'base carregada — as decisões são salvas na hora';
+      document.getElementById('sync').textContent = 'base carregada' +
+        (PROJETO_ATUAL ? ' (' + PROJETO_ATUAL + ')' : '') +
+        ' — as decisões são salvas na hora';
     })
     .catch(function(){
       document.getElementById('sync').textContent = 'não consegui carregar a base';

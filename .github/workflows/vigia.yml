@@ -26,6 +26,14 @@ on:
   schedule:
     - cron: '30 23 * * 1-5'   # 20:30 BRT, seg–sex
   workflow_dispatch:           # gatilho manual (teste)
+    inputs:
+      projeto:
+        description: 'Projeto/região (tag)'
+        type: choice
+        options:
+          - gorjeta-franca
+          - gorjeta-salvador
+        default: gorjeta-franca
 
 # permissão mínima: o vigia LÊ os runs do workflow da rotina (actions:read)
 permissions:
@@ -38,6 +46,8 @@ jobs:
     timeout-minutes: 15
     # variáveis de ambiente = segredos do cofre (nunca aparecem no YAML)
     env:
+      # projeto/região (tag) — o agendamento cobre Franca; manual escolhe outro
+      PROJETO: ${{ github.event.inputs.projeto || 'gorjeta-franca' }}
       # token do próprio Actions (o vigia consulta a API de runs do repo)
       GITHUB_TOKEN: ${{ github.token }}
       PACTO_EMAIL: ${{ secrets.PACTO_EMAIL }}     # login do painel
@@ -59,7 +69,7 @@ jobs:
 
       - name: Vigiar a rotina do dia
         id: vigia
-        run: node ferramentas/disparo/vigia.js
+        run: node ferramentas/disparo/vigia.js --projeto "${PROJETO:-gorjeta-franca}"
 
       # ---------------------------------------------------------------------
       # Se o PRÓPRIO vigia quebrar (ex.: painel fora do ar), o aviso de dentro
@@ -79,13 +89,17 @@ jobs:
             echo 'Notifier não configurado — pulando aviso.'
             exit 0
           fi
+          PROJ="${PROJETO:-gorjeta-franca}"
+          MARCA=""
+          if [ "$PROJ" != "gorjeta-franca" ]; then MARCA=" [$PROJ]"; fi
           BODY=$(node -e '
+            const [titulo, proj, url] = [process.argv[1], process.argv[2], process.argv[3]];
             process.stdout.write(JSON.stringify({
               fonte: "github-actions",
-              titulo: "🔴 Pacto · vigia QUEBROU",
-              mensagem: "O vigia não conseguiu avaliar a rotina de hoje.\nVeja o log:\n" + process.argv[1]
+              titulo,
+              mensagem: "O vigia não conseguiu avaliar a rotina de hoje (" + proj + ").\nVeja o log:\n" + url
             }));
-          ' "$RUN_URL")
+          ' "🔴 Pacto · vigia${MARCA} QUEBROU" "$PROJ" "$RUN_URL")
           ENTREGUE=0
           if [ -n "$NOTIFIER_LOCAL_URL" ]; then
             if curl -fsS -m 30 -X POST "$NOTIFIER_LOCAL_URL/notify" \

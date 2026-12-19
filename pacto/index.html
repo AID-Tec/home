@@ -412,7 +412,7 @@
 
     <div class="msgbox">
       <div class="msgrot">A) Zap primeiro — empresa SEM e-mail na base</div>
-      <div class="msgtxt" id="msgA">Oi, boa tarde. Dyeison aqui, de Franca.
+      <div class="msgtxt" id="msgA" data-tpl="1">Oi, boa tarde. Dyeison aqui, de Franca.
 
 Faço sistema de controle de gorjeta pra restaurante. O problema é esse: a gorjeta entra no faturamento da empresa, e quando o fiscal pede pra mostrar quanto foi repartido e pra quem, quase ninguém tem onde mostrar.
 
@@ -422,7 +422,7 @@ Montei um vídeo de 1 minuto mostrando funcionando. Se fizer sentido, me manda u
 
     <div class="msgbox">
       <div class="msgrot">B) Reforço depois do e-mail (D+6) — a aprovada</div>
-      <div class="msgtxt" id="msgB1">Oi, tudo bem? Dyeison, de Franca. Te mandei um e-mail sobre o controle de gorjeta (Lei 13.419). Vocês já têm isso organizado aí na {{EMPRESA}}?</div>
+      <div class="msgtxt" id="msgB1" data-tpl="1">Oi, tudo bem? Dyeison, de Franca. Te mandei um e-mail sobre o controle de gorjeta (Lei 13.419). Vocês já têm isso organizado aí na {{EMPRESA}}?</div>
       <button class="copiar" type="button" onclick="copiarMsg('msgB1', this)">Copiar mensagem B</button>
     </div>
 
@@ -456,7 +456,7 @@ Dá uma olhada quando der. Se valer a pena, me manda um "vi" aí que eu te mostr
     </div>
 
     <h3>Abertura — 15 segundos</h3>
-    <div class="falado">"Boa tarde, falo com o dono? Sou o Dyeison, trabalho com controle de gorjeta em restaurante aqui de Franca. Não é venda — é uma pergunta: hoje como vocês fazem pra saber quanto cada colaborador recebeu no fim do mês?"</div>
+    <div class="falado" data-tpl="1">"Boa tarde, falo com o dono? Sou o Dyeison, trabalho com controle de gorjeta em restaurante aqui de Franca. Não é venda — é uma pergunta: hoje como vocês fazem pra saber quanto cada colaborador recebeu no fim do mês?"</div>
     <div class="nota"><b>Pare. Deixe ele falar.</b> 90% vai dizer: "no papel", "a gente divide no dia" ou "meu contador resolve".</div>
 
     <h3>O gancho — 20 segundos</h3>
@@ -591,13 +591,16 @@ async function carregarDados(){
     PROJETO_DE[r.cnpj] = r.projeto || 'gorjeta-franca';
   });
 
-  /* CRM: estágios do funil (tabela etapas) + seletor de tag no topo */
+  /* CRM: estágios do funil (tabela etapas) + seletor de tag no topo.
+     O seletor mostra o catálogo conhecido (mesmo sem lead ainda) + tags
+     que existam na base — projeto novo entra no catálogo ferramentas/projetos.js. */
   try {
     const re = await sb.from('etapas').select('nome,ordem,projeto').order('ordem');
     if (re.error) throw re.error;
     ETAPAS = re.data || [];
   } catch (e) { ETAPAS = []; }
-  const projs = Array.from(new Set(LISTA.map(function(x){ return x.projeto; }).filter(Boolean)));
+  const projs = Array.from(new Set(Object.keys(PROJETOS_CFG).concat(
+    LISTA.map(function(x){ return x.projeto; }).filter(Boolean))));
   if (projetoAtual && projs.indexOf(projetoAtual) < 0) projetoAtual = '';
   const selProj = document.getElementById('selProjeto');
   if (selProj){
@@ -610,12 +613,12 @@ async function carregarDados(){
   /* placar/agenda de hoje = histórico real da rotina (tabela envios).
      O RLS deixa ler por anon/authenticated; trazemos tudo (a base é
      pequena) e separamos os do dia em BRT no aparelho. */
-  const r2 = await sb.from('envios').select('cnpj,enviado_em,hora');
+  const r2 = await sb.from('envios').select('cnpj,enviado_em,hora,projeto');
   if (r2.error) throw r2.error;
-  hojeEnvios = (r2.data || []).filter(function(r){
+  enviosHojeTodos = (r2.data || []).filter(function(r){
     return r.enviado_em && new Date(r.enviado_em).toDateString() === new Date().toDateString();
   });
-  hojeIds = Array.from(new Set(hojeEnvios.map(function(r){ return r.cnpj; })));
+  aplicaHojeProjeto();
 
   /* passos 2 e 3 do fluxo: se falharem, não derruba a página —
      os dois passos só aparecem como "não consegui conferir" */
@@ -627,10 +630,16 @@ async function carregarDados(){
     FLUXO.copiasApr = todas.filter(function(x){ return x.status === 'aprovado'; }).length;
   } catch(e){ FLUXO.copias = -1; FLUXO.copiasApr = -1; }
   try {
-    const rm = await sb.from('campanhas').select('nome,atualizado_em').order('atualizado_em', {ascending:false});
+    const rm = await sb.from('campanhas').select('nome,atualizado_em,projeto').order('atualizado_em', {ascending:false});
     if (rm.error) throw rm.error;
-    FLUXO.campanhas = (rm.data || []).length;
-  } catch(e){ FLUXO.campanhas = -1; }
+    const todasCamp = rm.data || [];
+    FLUXO.campanhas = todasCamp.length;
+    FLUXO.campanhasPorProjeto = {};
+    todasCamp.forEach(function(x){
+      const t = x.projeto || 'gorjeta-franca';
+      FLUXO.campanhasPorProjeto[t] = (FLUXO.campanhasPorProjeto[t] || 0) + 1;
+    });
+  } catch(e){ FLUXO.campanhas = -1; FLUXO.campanhasPorProjeto = {}; }
   try {
     const rz = await sb.from('conteudo_status').select('id,status');
     if (rz.error) throw rz.error;
@@ -687,15 +696,37 @@ let termo  = '';
 let fila   = [];
 let hojeIds = [];     /* cnpjs que a ROTINA enviou hoje (tabela envios) */
 let hojeEnvios = [];  /* linhas de envios de hoje (cnpj, hora, enviado_em) */
+let enviosHojeTodos = []; /* todos os projetos; hojeEnvios/hojeIds filtram pelo visível */
 let CONTEUDO = {};    /* status das artes de IG (conteudo_status) */
 
-/* ---------- CRM: projeto (tag) + estágios ---------- */
+/* ---------- CRM: projeto (tag) + estágios + multi-região ---------- */
 let ETAPAS = [];        /* estágios cadastrados (tabela etapas) */
 let PROJETO_DE = {};    /* cnpj -> projeto (tag) */
 let projetoAtual = '';  /* '' = todos os projetos (guarda no navegador) */
 try { projetoAtual = localStorage.getItem('gg_projeto') || ''; } catch (e) { projetoAtual = ''; }
 function tagAtual(){ return projetoAtual || 'gorjeta-franca'; }
 function noProjeto(item){ return !projetoAtual || item.projeto === projetoAtual; }
+/* multi-região: espelho de ferramentas/projetos.js (página não usa require) */
+const PROJETOS_CFG = {
+  'gorjeta-franca':   {cidade:'Franca SP',   cidadeCurta:'Franca',   uf:'SP', regiao:'franca-sp',   ddd:'16', ritmo:40},
+  'gorjeta-salvador': {cidade:'Salvador BA', cidadeCurta:'Salvador', uf:'BA', regiao:'salvador-ba', ddd:'71', ritmo:40}
+};
+function cfgProjeto(tag){ return PROJETOS_CFG[tag] || PROJETOS_CFG['gorjeta-franca']; }
+function cfgAtual(){ return cfgProjeto(tagAtual()); }
+function ritmoAtual(){ return cfgAtual().ritmo; }
+function aplicaHojeProjeto(){
+  hojeEnvios = enviosHojeTodos.filter(function(r){
+    return !projetoAtual || (r.projeto || 'gorjeta-franca') === projetoAtual;
+  });
+  hojeIds = Array.from(new Set(hojeEnvios.map(function(r){ return r.cnpj; })));
+}
+function aplicaCidadeTextos(){
+  const cidade = cfgAtual().cidadeCurta;
+  document.querySelectorAll('[data-tpl="1"]').forEach(function(el){
+    if (el.dataset.orig === undefined) el.dataset.orig = el.innerHTML;
+    el.innerHTML = el.dataset.orig.replace(/de Franca/g, 'de ' + cidade);
+  });
+}
 
 function hojeStr(){
   const d = new Date();
@@ -711,20 +742,22 @@ function esc(s){
 
 /* ---------- telefones ---------- */
 function digitos(t){ return String(t||'').replace(/\D/g,''); }
-function numeroCompleto(t){
+/* multi-região: item de lead leva o próprio projeto (tag) para links e copy
+   mesmo na visão "Todos os projetos"; sem tag cai no projeto selecionado. */
+function numeroCompleto(t, tag){
   let d = digitos(t);
   if (d.length === 10 || d.length === 11) return '55' + d;
-  if (d.length === 8  || d.length === 9)  return '5516' + d;
+  if (d.length === 8  || d.length === 9)  return '55' + cfgProjeto(tag).ddd + d;
   return d;
 }
-function linkTel(t){ return 'tel:+' + numeroCompleto(t); }
-function linkZap(t, nome){
+function linkTel(t, tag){ return 'tel:+' + numeroCompleto(t, tag); }
+function linkZap(t, nome, tag){
   /* texto pré-preenchido = a copy APROVADA no banco (copias.whatsapp_1,
      D+6): "o que vale no e-mail vale no Zap". Mesmo tom, mesma curta. */
-  const txt = 'Oi, tudo bem? Dyeison, de Franca. Te mandei um e-mail sobre o ' +
+  const txt = 'Oi, tudo bem? Dyeison, de ' + cfgProjeto(tag).cidadeCurta + '. Te mandei um e-mail sobre o ' +
     'controle de gorjeta (Lei 13.419). Vocês já têm isso organizado aí na ' +
     (nome || '{{EMPRESA}}') + '?';
-  return 'https://wa.me/' + numeroCompleto(t) + '?text=' + encodeURIComponent(txt);
+  return 'https://wa.me/' + numeroCompleto(t, tag) + '?text=' + encodeURIComponent(txt);
 }
 
 /* ---------- agenda do dia (rotina + arte IG) ---------- */
@@ -751,9 +784,9 @@ function renderAgenda(){
     dE = 'a rotina volta no próximo dia útil';
   } else if (janelasFim){
     vE = qtd + ' enviados';
-    dE = qtd >= 40 ? 'ritmo do dia batido (40)' : 'gatilhos do dia concluídos';
+    dE = qtd >= ritmoAtual() ? 'ritmo do dia batido (' + ritmoAtual() + ')' : 'gatilhos do dia concluídos';
   } else {
-    vE = qtd + ' de 40';
+    vE = qtd + ' de ' + ritmoAtual();
     dE = 'gatilhos de hoje: 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30';
   }
   document.getElementById('agEmails').textContent = vE;
@@ -796,12 +829,12 @@ function zapOf(id){ const x = ESTADO[id]; return (x && x.z) ? x.z : ''; }
    Ele NAO precisa buscar dado de pessoa. Tem o nome e o endereco
    na base -- um toque ja manda a query pronta pro Google.
    O que ele acha ali e o canal que o proprio restaurante publicou. */
-function buscaGoogle(nome){ return 'https://www.google.com/search?q=' +
-  encodeURIComponent((nome || '') + ' Franca SP whatsapp'); }
-function buscaMapa(nome){ return 'https://www.google.com/maps/search/' +
-  encodeURIComponent((nome || '') + ' Franca SP'); }
-function buscaInsta(nome){ return 'https://www.google.com/search?q=' +
-  encodeURIComponent('site:instagram.com ' + (nome || '') + ' Franca'); }
+function buscaGoogle(nome, tag){ return 'https://www.google.com/search?q=' +
+  encodeURIComponent((nome || '') + ' ' + cfgProjeto(tag).cidade + ' whatsapp'); }
+function buscaMapa(nome, tag){ return 'https://www.google.com/maps/search/' +
+  encodeURIComponent((nome || '') + ' ' + cfgProjeto(tag).cidade); }
+function buscaInsta(nome, tag){ return 'https://www.google.com/search?q=' +
+  encodeURIComponent('site:instagram.com ' + (nome || '') + ' ' + cfgProjeto(tag).cidadeCurta); }
 
 /* ---------- e-mail cadastrado no CNPJ ----------
    Isso vem do registro publico da Receita: a propria empresa declarou
@@ -813,20 +846,21 @@ function buscaInsta(nome){ return 'https://www.google.com/search?q=' +
    que faltava no texto escrito.
    NAO dizer que o colaborador lanca nada: o cadastro e trabalho
    administrativo da empresa, nao do colaborador. */
-function textoEmail(nome){
-  return 'Oi, boa tarde. Dyeison aqui, de Franca.\n\n' +
+function textoEmail(nome, tag){
+  const c = cfgProjeto(tag);
+  return 'Oi, boa tarde. Dyeison aqui, de ' + c.cidadeCurta + '.\n\n' +
     'Faço controle de gorjeta pra restaurante. O problema é esse: a gorjeta ' +
     'entra no faturamento da empresa, e quando o fiscal pede pra mostrar ' +
     'quanto foi repartido e pra quem, quase ninguém tem onde mostrar — e ' +
     'acaba pagando imposto em cima de dinheiro que é do colaborador.\n\n' +
     'Montei um vídeo de 1 minuto mostrando funcionando. Se fizer sentido, ' +
     'responde "vi" aqui que eu te mostro em 2 minutos, direto no seu celular.\n\n' +
-    'Dyeison — AID, Franca/SP';
+    'Dyeison — AID, ' + c.cidadeCurta + '/' + c.uf;
 }
-function linkMail(nome, email){
+function linkMail(nome, email, tag){
   return 'mailto:' + email +
     '?subject=' + encodeURIComponent('Controle de gorjetas no ' + (nome || '')) +
-    '&body=' + encodeURIComponent(textoEmail(nome));
+    '&body=' + encodeURIComponent(textoEmail(nome, tag));
 }
 
 /* ---------- salvar ----------
@@ -864,7 +898,8 @@ function enviar(){
         if (x.o !== undefined) patch.obs = x.o;
         if (x.z !== undefined) patch.zap = x.z;
         if (x.e !== undefined) patch.etapa = x.e || null;   /* CRM: estágio */
-        const r = await sb.from('prospectos').update(patch).eq('cnpj', x.id).select('cnpj');
+        const r = await sb.from('prospectos').update(patch).eq('cnpj', x.id)
+          .eq('projeto', PROJETO_DE[x.id] || tagAtual()).select('cnpj');
         if (r.error) throw r.error;
         if (!r.data || !r.data.length) throw new Error('nada gravado (cnpj ' + x.id + ')');
       }
@@ -895,7 +930,7 @@ function contagens(){
     if (['email','zap','ligou','demo','fechou','nao'].indexOf(s) >= 0) c.falou++;
   });
   /* placar "E-mail hoje": e-mails distintos que a ROTINA mandou hoje */
-  document.getElementById('sHoje').textContent    = hojeIds.length + '/40';
+  document.getElementById('sHoje').textContent    = hojeIds.length + '/' + ritmoAtual();
   document.getElementById('sFalou').textContent   = c.falou;
   document.getElementById('sEmail').textContent   = c.email;
   document.getElementById('sZap').textContent     = c.zap;
@@ -939,8 +974,12 @@ function desenharFluxo(){
      3 = pelo menos 1 lista salva em 'campanhas' (foi gerada de verdade);
      4 = ritmo do dia em dia útil (40/dia desde o degrau 2, 18/11) — ou as janelas já fecharam. */
   const p2ok = FLUXO.copias > 0 && FLUXO.copiasApr === FLUXO.copias;
-  const p3ok = FLUXO.campanhas > 0;
-  const p4ok = !diaUtil || hj >= 40 || janelasFim;
+  const nCampProj = FLUXO.campanhas < 0 ? -1
+    : (projetoAtual
+        ? ((FLUXO.campanhasPorProjeto || {})[projetoAtual] || 0)
+        : FLUXO.campanhas);
+  const p3ok = nCampProj > 0;
+  const p4ok = !diaUtil || hj >= ritmoAtual() || janelasFim;
 
   let det1;
   if (p1 === 0) det1 = 'nenhum impedimento — base revisada';
@@ -954,13 +993,13 @@ function desenharFluxo(){
              : FLUXO.copias === 0 ? 'nenhuma copy no banco'
              : p2ok ? FLUXO.copiasApr + ' de ' + FLUXO.copias + ' aprovadas'
              : 'faltam ' + (FLUXO.copias - FLUXO.copiasApr) + ' de ' + FLUXO.copias;
-  const det3 = FLUXO.campanhas < 0 ? 'não consegui conferir agora'
-             : FLUXO.campanhas === 0 ? 'nenhuma lista gerada ainda'
-             : FLUXO.campanhas + ' lista(s) salva(s) no Pacto';
-  const det4 = hj >= 40 ? hj + ' de 40 — ritmo do dia batido'
+  const det3 = nCampProj < 0 ? 'não consegui conferir agora'
+             : nCampProj === 0 ? 'nenhuma lista gerada ainda'
+             : nCampProj + ' lista(s) salva(s) no Pacto';
+  const det4 = hj >= ritmoAtual() ? hj + ' de ' + ritmoAtual() + ' — ritmo do dia batido'
              : !diaUtil ? 'fim de semana — rotina volta no próximo dia útil'
              : janelasFim ? 'janelas do dia concluídas — ' + hj + ' enviados'
-             : (hj ? hj + ' de 40 enviados (gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30)'
+             : (hj ? hj + ' de ' + ritmoAtual() + ' enviados (gatilhos 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30)'
                    : 'rotina dispara hoje 9h07 · 13h07 · 15h07 · 17h07 · 18h07 · 19h30');
 
   const passos = [
@@ -1146,7 +1185,7 @@ function desenhar(){
                 ' <span class="tagcont">é do contador — não use</span></div>';
       } else {
         html += '<div class="mailinha">';
-        html +=   '<a class="lmail" href="' + linkMail(it.nome, it.email) + '">1 ✉ Escrever pra ' +
+        html +=   '<a class="lmail" href="' + linkMail(it.nome, it.email, it.projeto) + '">1 ✉ Escrever pra ' +
                     esc(it.email) + '</a>';
         html += '</div>';
       }
@@ -1156,9 +1195,9 @@ function desenhar(){
        com o nome dele. Ele nao precisa buscar dado de pessoa -- o
        restaurante publica o proprio zap na bio, no cardapio ou no perfil. */
     html += '<div class="busca3">';
-    html +=   '<a target="_blank" rel="noopener" href="' + buscaGoogle(it.nome) + '">🔍 Google</a>';
-    html +=   '<a target="_blank" rel="noopener" href="' + buscaMapa(it.nome) + '">🗺 Mapa</a>';
-    html +=   '<a target="_blank" rel="noopener" href="' + buscaInsta(it.nome) + '">📸 Instagram</a>';
+    html +=   '<a target="_blank" rel="noopener" href="' + buscaGoogle(it.nome, it.projeto) + '">🔍 Google</a>';
+    html +=   '<a target="_blank" rel="noopener" href="' + buscaMapa(it.nome, it.projeto) + '">🗺 Mapa</a>';
+    html +=   '<a target="_blank" rel="noopener" href="' + buscaInsta(it.nome, it.projeto) + '">📸 Instagram</a>';
     html += '</div>';
 
     html += '<div class="zaplinha">';
@@ -1168,9 +1207,9 @@ function desenhar(){
 
     html += '<div class="links">';
     if (digitos(zapAchado).length >= 10)
-      html += '<a class="lzap" target="_blank" rel="noopener" href="' + linkZap(zapAchado, it.nome) + '">2 Abrir zap</a>';
+      html += '<a class="lzap" target="_blank" rel="noopener" href="' + linkZap(zapAchado, it.nome, it.projeto) + '">2 Abrir zap</a>';
     if (digitos(it.telefone).length >= 8)
-      html += '<a class="lcall" href="' + linkTel(it.telefone) + '">3 Ligar (último)</a>';
+      html += '<a class="lcall" href="' + linkTel(it.telefone, it.projeto) + '">3 Ligar (último)</a>';
     if (digitos(it.telefone).length < 8 && digitos(zapAchado).length < 10)
       html += '<span class="linha" style="margin-top:6px">Sem contato ainda — toca em 🔍 Google lá em cima.</span>';
     html += '</div>';
@@ -1406,13 +1445,15 @@ function renderEtapas(){
   if (!box) return;
   const vis = ETAPAS.filter(function(t){ return !projetoAtual || t.projeto === projetoAtual; });
   box.innerHTML = vis.map(function(t){
-    const uso = Object.keys(ESTADO).filter(function(k){ return etapaOf(k) === t.nome; }).length;
+    const uso = Object.keys(ESTADO).filter(function(k){
+      return etapaOf(k) === t.nome && (!projetoAtual || PROJETO_DE[k] === projetoAtual);
+    }).length;
     const cod = encodeURIComponent(t.nome);
     return '<span class="chip" style="cursor:default">' + esc(t.nome) +
       ' <small style="color:#8a90a8;font-weight:700">' + uso + '</small>' +
-      ' <a href="#" onclick="renomearEtapa(decodeURIComponent(\'' + cod + '\'));return false" ' +
+      ' <a href="#" onclick="renomearEtapa(decodeURIComponent(\'' + cod + '\'),\'' + esc(t.projeto || '') + '\');return false" ' +
       'title="Renomear" style="text-decoration:none">&#9998;</a>' +
-      ' <a href="#" onclick="apagarEtapa(decodeURIComponent(\'' + cod + '\'));return false" ' +
+      ' <a href="#" onclick="apagarEtapa(decodeURIComponent(\'' + cod + '\'),\'' + esc(t.projeto || '') + '\');return false" ' +
       'title="Apagar" style="text-decoration:none">&#10005;</a></span>';
   }).join('') || '<span class="linha">nenhum estágio neste projeto ainda</span>';
 }
@@ -1420,30 +1461,40 @@ async function criarEtapa(){
   const inp = document.getElementById('crmNovaEtapa');
   const nome = (inp.value || '').trim();
   if (!nome) return;
-  const r = await sb.from('etapas').insert({ projeto: tagAtual(), nome: nome, ordem: ETAPAS.length + 1 });
+  const ordemProj = ETAPAS.filter(function(t){
+    return (t.projeto || 'gorjeta-franca') === tagAtual();
+  }).length + 1;
+  const r = await sb.from('etapas').insert({ projeto: tagAtual(), nome: nome, ordem: ordemProj });
   if (r.error) { alert('Não criou o estágio: ' + r.error.message); return; }
   inp.value = '';
   await recarregarEtapas();
   renderEtapas(); desenhar();
 }
-async function renomearEtapa(nomeAtual){
+async function renomearEtapa(nomeAtual, proj){
+  const projAlvo = proj || tagAtual();
   const novo = prompt('Novo nome do estágio:', nomeAtual);
   if (!novo) return;
   const nome = novo.trim();
   if (!nome || nome === nomeAtual) return;
-  const r1 = await sb.from('etapas').update({ nome: nome }).eq('projeto', tagAtual()).eq('nome', nomeAtual);
+  const r1 = await sb.from('etapas').update({ nome: nome }).eq('projeto', projAlvo).eq('nome', nomeAtual);
   if (r1.error) { alert('Não renomeou: ' + r1.error.message); return; }
-  const r2 = await sb.from('prospectos').update({ etapa: nome }).eq('etapa', nomeAtual);
+  const r2 = await sb.from('prospectos').update({ etapa: nome })
+    .eq('etapa', nomeAtual).eq('projeto', projAlvo);
   if (r2.error) { alert('Estágio renomeado, mas os leads não migraram: ' + r2.error.message); return; }
-  Object.keys(ESTADO).forEach(function(k){ if (ESTADO[k].e === nomeAtual) ESTADO[k].e = nome; });
+  Object.keys(ESTADO).forEach(function(k){
+    if (ESTADO[k].e === nomeAtual && PROJETO_DE[k] === projAlvo) ESTADO[k].e = nome;
+  });
   await recarregarEtapas();
   renderEtapas(); desenhar();
 }
-async function apagarEtapa(nome){
-  const n = Object.keys(ESTADO).filter(function(k){ return etapaOf(k) === nome; }).length;
+async function apagarEtapa(nome, proj){
+  const projAlvo = proj || tagAtual();
+  const n = Object.keys(ESTADO).filter(function(k){
+    return etapaOf(k) === nome && PROJETO_DE[k] === projAlvo;
+  }).length;
   if (n > 0) { alert('Não apaga: tem ' + n + ' lead nesse estágio. Mude os leads de estágio antes.'); return; }
   if (!confirm('Apagar o estágio "' + nome + '"?')) return;
-  const r = await sb.from('etapas').delete().eq('projeto', tagAtual()).eq('nome', nome);
+  const r = await sb.from('etapas').delete().eq('projeto', projAlvo).eq('nome', nome);
   if (r.error) { alert('Não apagou: ' + r.error.message); return; }
   await recarregarEtapas();
   renderEtapas();
@@ -1453,7 +1504,11 @@ async function apagarEtapa(nome){
 document.getElementById('selProjeto').addEventListener('change', function(e){
   projetoAtual = e.target.value;
   try { localStorage.setItem('gg_projeto', projetoAtual); } catch (err) {}
+  aplicaHojeProjeto();
+  aplicaCidadeTextos();
+  renderEtapas();
   desenhar();
+  renderAgenda();
 });
 document.getElementById('crmCriar').addEventListener('click', criarEtapa);
 document.getElementById('crmNovaEtapa').addEventListener('keydown', function(e){
@@ -1473,6 +1528,7 @@ async function boot(){
   try {
     setSync('carregando\u2026', false);
     await carregarDados();
+    aplicaCidadeTextos();
     desenhar();
     renderAgenda();
     setSync('conectado \u00b7 ' + LISTA.length + ' restaurantes carregados', false);

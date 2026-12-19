@@ -39,11 +39,35 @@ Regra de quem **NÃO** recebe (rede de segurança, além do filtro): empresa
 ainda **sem decisão** na validação (fora do segmento/CNPJ inativo que o dono
 não olhou) e **CNPJ inativo** — primeiro ele decide, depois ele recebe.
 
+## Multi-região: `--projeto TAG` (decisão do dono, 18/12/2026)
+
+Um produto, um código e o mesmo banco: a **tag `projeto`** separa as praças
+(`gorjeta-franca` padrão · `gorjeta-salvador`), e `regiao` guarda a geografia
+(`franca-sp` · `salvador-ba`). Catálogo único em `ferramentas/projetos.js`
+(cidade, DDD, região e ritmo por projeto); tag desconhecida para com erro
+claro (exit 2), nunca cai calada em Franca.
+
+```
+node ferramentas\disparo\disparar.js --rotina --projeto gorjeta-salvador
+node ferramentas\disparo\disparar.js --ajuda    # mostra projeto/cidade/região
+```
+
+- `disparar.js` e `vigia.js` filtram `prospectos`/`envios`/`etapas`/`campanhas`
+  por `projeto`; cada envio grava `regiao` do projeto;
+- o ritmo do dia (`RITMO_DIA`) vem do catálogo; o arquivo local de reserva é
+  `ritmo.json` para o projeto padrão e `ritmo-<tag>.json` para os demais;
+- `rotina.yml` e `vigia.yml` têm o input manual `projeto`
+  (`gorjeta-franca`/`gorjeta-salvador`). Os 6 crons agendados continuam só
+  Franca; projeto novo no piloto entra por `workflow_dispatch` manual (com
+  `enviar=true` na rotina);
+- a campanha do painel (`pacto/campanha.html`) salva `projeto` e `regiao` no
+  upsert e lê o seletor `gg_projeto` (mesma chave do painel).
+
 ## Ritmo: rampa de aceleração (decisão do dono, 13/11/2026)
 
 | | |
 |---|---|
-| **Ritmo do projeto** | **20 e-mails/dia de 13/11 a 17/11 · 40/dia a partir de 18/11** |
+| **Ritmo do projeto** | definido em `ferramentas/projetos.js` (`ritmo`; Franca 40/dia desde 18/11 — era 20/dia de 13/11 a 17/11) |
 | Cota técnica do Brevo (plano gratuito) | 300/dia — nunca sugerida aqui |
 | Fila atual (593 e-mails por sair) | ≈ 15 dias úteis a 40/dia |
 
@@ -186,6 +210,7 @@ backup antigo** `%LOCALAPPDATA%\aid\chaves.env` (legado, ignorado enquanto o
 
 | Flag | O que faz |
 |---|---|
+| `--projeto TAG` | projeto/região do banco (padrão `gorjeta-franca`; ex.: `gorjeta-salvador`) — vale também para `--rotina` e `--ajuda` |
 | `--teste` | 1 e-mail só pra você (assunto `[teste] …`) — valida chave/domínio sem tocar na lista |
 | `--limite N` | quantos envia (padrão e máximo: o teto do dia) |
 | `--copy CHAVE` | qual copy manda (padrão `email_1`; aprovadas: `email_1`, `email_2`, `email_3`) |

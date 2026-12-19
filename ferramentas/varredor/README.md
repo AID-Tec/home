@@ -26,7 +26,23 @@ contadores.
 ```
 node varredor.js --base "Franca SP" [--limite 50] [--fontes ddg,bing,searx]
 node maps_para_base.js [--limite 100] [--profundidade 3]   # passo do Google Maps
+node varredor.js --projeto gorjeta-salvador [--limite 50]
+node maps_para_base.js [--projeto gorjeta-salvador] [--limite 100] [--profundidade 3]
 ```
+
+### Multi-região (`--projeto`, decisão do dono 18/12/2026)
+
+Sem `--projeto`, o padrão é `gorjeta-franca` (Franca/SP, região `franca-sp`,
+DDD `16`); `gorjeta-salvador` usa Salvador/BA, região `salvador-ba`, DDD `71`.
+O catálogo único é `ferramentas/projetos.js`; `--cidade`, `--regiao` e
+`--ddd` sobrescrevem o catálogo quando preciso. O varredor filtra a fila por
+`projeto = $1` e não cria linha nova (só `UPDATE` por id); o DDD da extração
+de telefone/WhatsApp vem do projeto (DDD 16 não vira Zap em Salvador e
+vice-versa). O `maps_para_base.js` também filtra `projeto = $1` e sufixa os
+arquivos do Maps (`consulta_padrao.txt`/`resultado_padrao.json` para Franca;
+`consulta_gorjeta-salvador.txt`/`resultado_gorjeta-salvador.json` para
+Salvador). As duas ferramentas precisam que as linhas da praça já existam em
+`prospectos` com `projeto` e `regiao` preenchidos.
 
 **Google Maps é o passo principal e NÃO precisa de Docker.** O motor é o
 [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (MIT);

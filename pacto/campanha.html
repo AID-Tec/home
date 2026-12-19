@@ -116,9 +116,10 @@
 <body>
 
 <header>
-  <div class="marca">Pacto Gorjeta</div>
+  <div class="marca">Pacto Gorjeta · <span id="projMarca">gorjeta-franca</span></div>
   <div class="h1">Campanha — Controle de Gorjetas</div>
   <div class="sub" id="resumo">carregando…</div>
+  <select id="selProjeto" aria-label="Projeto/região" style="margin-top:8px; font:700 12.5px 'Montserrat',sans-serif; padding:6px 8px; border-radius:7px; border:0; color:var(--azul); max-width:100%"></select>
   <div class="prog"><i id="barra"></i></div>
   <div class="progtxt" id="progtxt">—</div>
 </header>
@@ -164,7 +165,7 @@
   <div class="nota">
     <b>Regra fixa:</b> tem e-mail · não é <b>contador</b> (<i>email_marcado != 'contador'</i>) ·
     não está <b>fora do escopo</b> · 1 por e-mail (minúsculo, sem espaços).
-    <b>Enviados/Faltam/Dias úteis</b> contam do histórico <i>envios</i> no ritmo do dia (20/dia útil até 17/11; 40 a partir de 18/11).
+    <b>Enviados/Faltam/Dias úteis</b> contam do histórico <i>envios</i> do projeto no ritmo do dia (Franca: 20/dia útil até 17/11; 40 a partir de 18/11).
   </div>
 </div>
 
@@ -229,7 +230,7 @@
 
 <div class="alerta">
   <b>Sem envio direto.</b> Essa tela só monta e guarda a lista. Quem dispara é
-  <code>ferramentas/disparo</code> (pelo Brevo, 20 por dia até 17/11; 40 a partir de 18/11): ele lê <b>exatamente esta
+  <code>ferramentas/disparo</code> (pelo Brevo, no ritmo do projeto: Franca 40/dia): ele lê <b>exatamente esta
   regra</b>, manda a copy aprovada com o rodapé LGPD e marca quem já recebeu. A fila dele
   é esta lista, menos a <b>rede de segurança</b> (quem ainda não tem decisão e CNPJ
   inativo não recebe — primeiro você decide, depois ele sai daqui).
@@ -266,6 +267,20 @@ let ENVIO_EMAILS = new Set(); // e-mails que JÁ receberam envio (tabela envios)
 let FUNIL_SETS = {s1: new Set(), s2: new Set(), s3: new Set()}; // e-mails por etapa (copy email_1/2/3)
 let cfiltro = 'todos';
 let ctermo = '';
+
+/* multi-região: espelho de ferramentas/projetos.js (a página não usa require).
+   A campanha é sempre de UM projeto (tag); o seletor grava gg_projeto, o
+   mesmo localStorage do painel. */
+const PROJETOS_CFG = {
+  'gorjeta-franca':   {cidade:'Franca SP',   regiao:'franca-sp',   ritmo:40, alvo:350},
+  'gorjeta-salvador': {cidade:'Salvador BA', regiao:'salvador-ba', ritmo:40, alvo:0}
+};
+function cfgProjeto(tag){ return PROJETOS_CFG[tag] || PROJETOS_CFG['gorjeta-franca']; }
+let projetoAtual = '';
+try { projetoAtual = localStorage.getItem('gg_projeto') || ''; } catch (e) { projetoAtual = ''; }
+if (!PROJETOS_CFG[projetoAtual]) projetoAtual = 'gorjeta-franca';
+function cfgAtual(){ return cfgProjeto(projetoAtual); }
+function ritmoAtual(){ return cfgAtual().ritmo; }
 
 function esc(s){ return String(s===undefined||s===null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function ok(txt){ const s=document.getElementById('sync'); s.className='sync'; s.textContent=txt||'ok'; clearTimeout(window._t); window._t=setTimeout(()=>{s.textContent='tudo pronto';},2000); }
@@ -313,20 +328,33 @@ function pintarCont(){
    porque .eq('email', …) compara exato — o e-mail normalizado em minúscula
    só existe aqui na tela. Toda linha com o mesmo e-mail muda junto (uma
    pessoa = 1 decisão). Otimista: pinta na hora e DESFAZ no catch se o
-   banco recusar — a tela nunca mente sobre o que foi salvo. */
+   banco recusar — a tela nunca mente sobre o que foi salvo.
+   A supressão é global (pessoa, não praça), mas NÃO rebaixa o funil do CRM:
+   só entram linhas em status de fila/supressão (pendente, email, fora);
+   lead já em demo/ligou/zap/fechou/nao mantém o estágio. */
+const STATUS_SUPRIMIVEIS = ['pendente', 'email', 'fora'];
 async function contestar(email, fora){
-  const linhas = TODOS.filter(x => x.email === email);
-  if (!linhas.length) return;
+  const linhas = TODOS.filter(x => x.email === email && (fora
+    ? STATUS_SUPRIMIVEIS.indexOf(x.status) >= 0 : x.status === 'fora'));
+  if (!linhas.length) {
+    ok(fora ? 'lead já está no funil — estágio preservado ✓' : 'nada a devolver pra fila');
+    return;
+  }
   const antes = linhas.map(x => x.status);
   linhas.forEach(x => x.status = fora ? 'fora' : 'pendente');
   pintarCont(); recalcula();
   try {
-    // atualiza por como o e-mail está gravado no banco (pode ter maiúscula/espaço)
+    // atualiza por como o e-mail está gravado no banco (pode ter maiúscula/espaço).
+    // SUPRESSÃO GLOBAL: a decisão por e-mail vale para TODOS os projetos (descadastro
+    // e "fora do escopo" seguem a pessoa, não a praça) — por isso não filtra projeto
+    // aqui; o filtro de status é o que impede rebaixar o funil (demo/fechou/nao etc.).
     const originais = Array.from(new Set(linhas.map(x => x.dbemail)));
     for (const orig of originais) {
-      const r = await sb.from('prospectos')
+      let q = sb.from('prospectos')
         .update({ status: fora ? 'fora' : 'pendente', atualizado_em: new Date().toISOString() })
         .eq('email', orig);
+      q = fora ? q.in('status', STATUS_SUPRIMIVEIS) : q.eq('status', 'fora');
+      const r = await q;
       if (r.error) throw r.error;
     }
     ok(fora ? 'tirado da lista ✓' : 'voltou pra lista ✓');
@@ -387,10 +415,10 @@ function recalcula(){
 
   /* projeção da campanha: do histórico real (envios), não de promessa.
      enviados = e-mails distintos que já saíram; faltam = da LISTA atual,
-     quem nunca recebeu; dias úteis = faltam ÷ ritmo do dia (40/dia desde o degrau 2, 18/11). */
+     quem nunca recebeu; dias úteis = faltam ÷ ritmo do dia do projeto. */
   const enviados = ENVIO_EMAILS.size;
   const faltam = LISTA.filter(x => !ENVIO_EMAILS.has(x.email)).length;
-  const dias = faltam > 0 ? Math.ceil(faltam / 40) : 0;
+  const dias = faltam > 0 ? Math.ceil(faltam / ritmoAtual()) : 0;
 
   const domMap = new Map();
   LISTA.forEach(x => {
@@ -457,10 +485,15 @@ function render(d){
   document.getElementById('k-eta').textContent = d.dias > 0 ? d.dias : 'ok';
 
   const barra = document.getElementById('barra');
-  const pct = d.distintos ? Math.min(100, Math.round(d.distintos * 100 / 350)) : 0;
+  const alvo = cfgAtual().alvo || 0;
+  const pct = alvo ? Math.min(100, Math.round(d.distintos * 100 / alvo)) : 0;
   barra.style.width = pct + '%';
-  document.getElementById('progtxt').textContent = d.distintos + ' distintos prontos · ' + pct + '% do alvo (~350)';
-  document.getElementById('resumo').textContent = 'Controle de Gorjetas · ' + d.distintos + ' contatos distintos' + (d.fora ? ' · ' + d.fora + ' fora do escopo' : '');
+  document.getElementById('progtxt').textContent = d.distintos + ' distintos prontos' +
+    (alvo ? ' · ' + pct + '% do alvo (~' + alvo + ')' : ' · ' + cfgAtual().cidade);
+  document.getElementById('resumo').textContent = 'Controle de Gorjetas · ' + cfgAtual().cidade + ' · ' +
+    d.distintos + ' contatos distintos' + (d.fora ? ' · ' + d.fora + ' fora do escopo' : '');
+  const pm = document.getElementById('projMarca');
+  if (pm) pm.textContent = projetoAtual;
 
   const dom = document.getElementById('dominios');
   dom.innerHTML = (d.dominios||[]).map(x => '<div class="linha"><div class="nome">'+esc(x.dom)+'</div><div class="qtd">'+x.qtd+'</div></div>').join('') || '<div class="linha"><div class="nome">sem dados</div></div>';
@@ -470,16 +503,23 @@ function render(d){
 
   const btn = document.getElementById('btnGerar');
   btn.disabled = false;
-  btn.textContent = 'Gerar lista "Gorjetas - ' + new Date().toLocaleDateString('pt-BR') + '" e salvar no Pacto';
+  const sufixoProj = projetoAtual === 'gorjeta-franca' ? '' : ' ' + projetoAtual;
+  const hojeIso = new Date().toISOString().slice(0,10);
+  btn.textContent = 'Gerar lista "Gorjetas' + sufixoProj + ' - ' + new Date().toLocaleDateString('pt-BR') + '" e salvar no Pacto';
   btn.onclick = async () => {
     btn.disabled = true;
     btn.textContent = 'Salvando...';
     try {
-      const nome = 'Gorjetas - ' + new Date().toISOString().slice(0,10);
+      const nome = 'Gorjetas' + sufixoProj + ' - ' + hojeIso;
       /* upsert com onConflict:'nome': 'nome' é a chave única da tabela —
          salvar 2x vira UPDATE da mesma linha (não cria lista duplicada);
-         se um dia sair uma coluna 'id', trocar a chave aqui e não aqui fora. */
-      const r = await sb.from('campanhas').upsert({ nome: nome, produto: 'gorjetas', total: d.distintos, dados: {lista: LISTA}, atualizado_em: new Date().toISOString() }, { onConflict: 'nome' });
+         se um dia sair uma coluna 'id', trocar a chave aqui e não aqui fora.
+         projetos novos levam a tag no nome pra não colidir com a lista de Franca. */
+      const r = await sb.from('campanhas').upsert({
+        nome: nome, produto: 'gorjetas', total: d.distintos,
+        projeto: projetoAtual, regiao: cfgAtual().regiao,
+        dados: {lista: LISTA}, atualizado_em: new Date().toISOString()
+      }, { onConflict: 'nome' });
       if (r.error) throw r.error;
       ok('lista salva no Pacto ✓');
       btn.textContent = 'Lista salva · ' + d.distintos + ' contatos';
@@ -498,15 +538,16 @@ function render(d){
    ("sem e-mail", "fora") precisam enxergar quem nem tem e-mail. */
 async function carregar(){
   try {
-    const r = await sb.from('prospectos').select('id,email,nome,segmento,email_marcado,bairro,status').not('email','is',null);
+    const r = await sb.from('prospectos').select('id,email,nome,segmento,email_marcado,bairro,status')
+      .eq('projeto', projetoAtual).not('email','is',null);
     if (r.error) throw r.error;
     const rows = r.data || [];
-    // base bruta: todas as linhas da tabela
-    const r2 = await sb.from('prospectos').select('id,email');
+    // base bruta: todas as linhas do projeto
+    const r2 = await sb.from('prospectos').select('id,email').eq('projeto', projetoAtual);
     if (r2.error) throw r2.error;
     BASE = r2.data || [];
-    // histórico real de envio (para Enviados/Faltam/Dias úteis)
-    const r3 = await sb.from('envios').select('email,copy');
+    // histórico real de envio do projeto (para Enviados/Faltam/Dias úteis)
+    const r3 = await sb.from('envios').select('email,copy').eq('projeto', projetoAtual);
     if (r3.error) throw r3.error;
     const envRows = (r3.data || []).map(x => ({email: (x.email||'').trim().toLowerCase(), copy: x.copy || ''}))
       .filter(x => x.email.indexOf('@') > 0);
@@ -530,6 +571,22 @@ async function carregar(){
     console.error(e);
     erro('falha ao ler a base: ' + (e.message||e));
   }
+}
+
+/* seletor de projeto/região no topo (grava a mesma chave do painel) */
+const selProjC = document.getElementById('selProjeto');
+if (selProjC){
+  selProjC.innerHTML = Object.keys(PROJETOS_CFG).map(function(t){
+    return '<option value="' + esc(t) + '">' + esc(t + ' · ' + PROJETOS_CFG[t].cidade) + '</option>';
+  }).join('');
+  selProjC.value = projetoAtual;
+  selProjC.addEventListener('change', function(e){
+    projetoAtual = PROJETOS_CFG[e.target.value] ? e.target.value : 'gorjeta-franca';
+    try { localStorage.setItem('gg_projeto', projetoAtual); } catch (err) {}
+    const pm = document.getElementById('projMarca');
+    if (pm) pm.textContent = projetoAtual;
+    carregar();
+  });
 }
 
 AID.entrar().then(function(sess){

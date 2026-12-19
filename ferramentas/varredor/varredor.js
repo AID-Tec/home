@@ -6,9 +6,9 @@
    NUNCA grava dado sem origem: o que e incerto fica marcado como suspeito.
    Credenciais so por variavel de ambiente. Nada de segredo no Git.
    ========================================================================== */
-const { Client } = require('pg');
 const https = require('https');
 const { URL } = require('url');
+const { PROJETO_PADRAO, PROJETOS, achaProjeto, projetoDosArgs } = require('../projetos');
 
 /* ------------------------- configuracao (env) --------------------------- */
 const ARGS = (() => {
@@ -16,23 +16,45 @@ const ARGS = (() => {
   for (let i = 2; i < process.argv.length; i++) {
     const p = process.argv[i];
     if (p === '--base') a.base = process.argv[++i];
+    else if (p === '--cidade') a.cidade = process.argv[++i];
     else if (p === '--limite') a.limite = parseInt(process.argv[++i], 10);
     else if (p === '--fontes') a.fontes = process.argv[++i];
+    else if (p === '--projeto') i++;            /* lido por projetoDosArgs abaixo */
+    else if (p === '--ddd') a.ddd = process.argv[++i];
+    else if (p === '--regiao') a.regiao = process.argv[++i];
   }
   return a;
 })();
+/* multi-região: --projeto presente sem valor = erro claro (exit 2); ausente
+   = env PROJETO > padrão (Franca). */
+const _brutoProjeto = projetoDosArgs(process.argv.slice(2));
+if (_brutoProjeto === '') {
+  console.error('--projeto sem valor (use: ' + Object.keys(PROJETOS).join(', ') + ')');
+  process.exit(2);
+}
+ARGS.projeto = _brutoProjeto !== null ? _brutoProjeto : (process.env.PROJETO || PROJETO_PADRAO);
+let PROJ;
+try { PROJ = achaProjeto(ARGS.projeto); } catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
 
 const CFG = {
   tabela:    process.env.TABELA || 'prospectos',
   colNome:   process.env.COL_NOME || 'nome',
   colCidade: process.env.COL_CIDADE || null,   // se vazio, usa --base
+  /* multi-região: o projeto (tag) limita a fila no banco; cidade/DDD/região
+     saem do catálogo ferramentas/projetos.js e podem ser sobrescritos */
+  projeto:   PROJ.tag,
+  regiao:    ARGS.regiao || PROJ.regiao,
+  ddd:       String(ARGS.ddd || process.env.DDD || PROJ.ddd).replace(/\D/g, ''),
   /* conc = quantos trabalhadores varrem ao mesmo tempo. 2 porque quase todo
      o tempo de cada varredura é ESPERA (HTTP + 1,5s de intervalo entre
      fontes): dobrar os processos quase dobra o ritmo, e 3+ já cai no
      bloqueio anti-bot das buscas. Detalhe em Promise.all. */
   conc:      parseInt(process.env.CONC || '2', 10),
   espera:    parseInt(process.env.ESPERA || '1500', 10),
-  cidade:    ARGS.base || process.env.CIDADE || 'Franca SP'
+  cidade:    ARGS.base || ARGS.cidade || process.env.CIDADE || PROJ.cidade
 };
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -88,7 +110,7 @@ function decodificaUddg(href) {
 
 /* extrai canais de um texto livre + lista de URLs; devolve com contadores
    (quantas fontes independentes citam = confianca) */
-function extrai(texto, urls) {
+function extrai(texto, urls, ddd) {
   const out = { zaps: new Map(), mails: new Map(), instas: new Map(), sites: new Map(), tels: new Map() };
   const soma = (mapa, chave) => mapa.set(chave, (mapa.get(chave) || 0) + 1);
 
@@ -111,23 +133,29 @@ function extrai(texto, urls) {
     } catch (e) {}
   }
   // telefone fixo direto (sem contexto de whatsapp): serve de conferencia
-  for (const m of texto.matchAll(/\(16\)\s?\d{4}-?\d{4}/g)) soma(out.tels, m[0]);
+  const dddLocal = String(ddd || CFG.ddd || '').replace(/\D/g, '');
+  if (dddLocal) {
+    for (const m of texto.matchAll(new RegExp('\\((' + dddLocal + ')\\)\\s?\\d{4}-?\\d{4}', 'g')))
+      soma(out.tels, m[0]);
+  }
   return out;
 }
 
 /* --- zap aceitável --------------------------------------------------------
-   Só grava celular de comércio na cidade varrida: 11 dígitos, DDD 16
-   (Franca/SP) e nono dígito '9' — fixo/comercial não recebe zap e um DDD
-   diferente que apareceu na página de terceiro é número de OUTRA cidade
-   (o varredor roda por cidade, então DDD é o filtro de procedência).
+   Só grava celular de comércio na cidade varrida: 11 dígitos, o DDD do
+   projeto (--ddd ou o do catálogo: 16 Franca/SP, 71 Salvador/BA) e nono
+   dígito '9' — fixo/comercial não recebe zap e um DDD diferente que apareceu
+   na página de terceiro é número de OUTRA cidade (o varredor roda por
+   cidade, então DDD é o filtro de procedência).
    O '55' de país só sai quando sobram 12 dígitos: tirar sempre apagaria o
    DDD 55 (Rio Grande do Sul) de um número nacional de 10 dígitos.
    Devolve null quando o número não passa no filtro: a linha fica sem
    zap_web — melhor sem zap do que zap de outra cidade na ficha. */
-function zapBom(dig) {
+function zapBom(dig, ddd) {
   const d = String(dig).replace(/\D/g, '');
   const loc = d.length === 12 && d.startsWith('55') ? d.slice(2) : d;
-  return (loc.length === 11 && loc.startsWith('16') && loc[2] === '9') ? loc : null;
+  const dddLocal = String(ddd || CFG.ddd || '').replace(/\D/g, '');
+  return (dddLocal && loc.length === 11 && loc.startsWith(dddLocal) && loc[2] === '9') ? loc : null;
 }
 
 /* --------------------------- fontes -------------------------------------
@@ -199,15 +227,6 @@ const FONTES = { ddg, bing, searx, startpage, mojeek };
 const COOLDOWN_MS = { ddg: 20 * 60e3, bing: 0, searx: 10 * 60e3, startpage: 5 * 60e3, mojeek: 5 * 60e3 };
 
 /* --------------------------- motor -------------------------------------- */
-const c = new Client({
-  host: process.env.PGHOST || 'aws-0-us-east-1.pooler.supabase.com',
-  port: parseInt(process.env.PGPORT || '6543', 10),
-  database: process.env.PGDATABASE || 'postgres',
-  user: process.env.PGUSER || 'postgres.uewqkwmzpmnpebdsldto',
-  password: process.env.PGPASSWORD,
-  ssl: { rejectUnauthorized: false }
-});
-
 async function varreEmpresa(row) {
   const zaps = new Map(), mails = new Map(), instas = new Map(), sites = new Map(), tels = new Map();
   const dicas = [];
@@ -225,7 +244,7 @@ async function varreEmpresa(row) {
     }
     if (!r) continue;
     fontesOk++;
-    const e = extrai(r.texto || '', r.urls || []);
+    const e = extrai(r.texto || '', r.urls || [], CFG.ddd);
     e.zaps.forEach((n, k) => zaps.set(k, (zaps.get(k) || 0) + n));
     e.mails.forEach((n, k) => mails.set(k, (mails.get(k) || 0) + n));
     e.instas.forEach((n, k) => instas.set(k, (instas.get(k) || 0) + n));
@@ -268,7 +287,18 @@ async function varreEmpresa(row) {
   };
 }
 
-(async () => {
+if (require.main === module) (async () => {
+  /* pg carregado sob demanda: importar o módulo (testes/config) não exige
+     node_modules — o CI do repo home roda os testes sem npm install. */
+  const { Client } = require('pg');
+  const c = new Client({
+    host: process.env.PGHOST || 'aws-0-us-east-1.pooler.supabase.com',
+    port: parseInt(process.env.PGPORT || '6543', 10),
+    database: process.env.PGDATABASE || 'postgres',
+    user: process.env.PGUSER || 'postgres.uewqkwmzpmnpebdsldto',
+    password: process.env.PGPASSWORD,
+    ssl: { rejectUnauthorized: false }
+  });
   await c.connect();
   // colunas novas (idempotente) — verificado com o banco ja existente
   const novos = [
@@ -300,9 +330,11 @@ async function varreEmpresa(row) {
   const pend = await c.query(`
     select *, ${CFG.colNome} as nome from ${CFG.tabela}
     where status <> 'fora'
+      and projeto = $1
       and (web_em is null or web_em < now() - interval '90 days')
-    order by id limit ${ARGS.limite}`);
-  console.log('pendentes:', pend.rowCount, '| fontes:', ARGS.fontes, '| base:', CFG.cidade);
+    order by id limit ${ARGS.limite}`, [CFG.projeto]);
+  console.log('pendentes:', pend.rowCount, '| fontes:', ARGS.fontes, '| base:', CFG.cidade,
+    '| projeto:', CFG.projeto, '| ddd:', CFG.ddd);
   if (!pend.rowCount) { await c.end(); return; }
 
   const fila = pend.rows.slice();
@@ -364,7 +396,8 @@ async function varreEmpresa(row) {
            count(*) filter (where coalesce(instagram,'')<>'')::int com_insta,
            count(*) filter (where coalesce(email_web,'')<>'')::int com_email_web,
            count(*) filter (where coalesce(email,'')='' and coalesce(zap_web,'')='')::int ainda_sem_nada
-    from ${CFG.tabela} where status <> 'fora'`);
+    from ${CFG.tabela} where status <> 'fora' and projeto = $1`, [CFG.projeto]);
   console.log('\n=== RESUMO CANAIS ===', JSON.stringify(r.rows[0]));
   await c.end();
 })().catch(e => { console.log('ERRO', e.message); process.exit(1); });
+module.exports = { extrai, zapBom, CFG, ARGS };
